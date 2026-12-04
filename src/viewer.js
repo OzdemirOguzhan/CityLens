@@ -343,7 +343,10 @@ export class Viewer {
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.5);
-    const dist = radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2)) * 1.05;
+    // fov is vertical; on a portrait screen (phone) the horizontal half-angle is the narrower one, so fit to that.
+    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const halfFov = Math.min(halfV, Math.atan(Math.tan(halfV) * this.camera.aspect));
+    const dist = radius / Math.sin(halfFov) * 1.05;
     let dir;
     if (view === 'top') dir = new THREE.Vector3(0, -0.0001, 1);
     else if (view === 'front') dir = new THREE.Vector3(0, -1, 0.15);
