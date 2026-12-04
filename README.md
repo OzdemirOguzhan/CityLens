@@ -4,6 +4,9 @@ CityLens is a browser-based 3D viewer for CityGML 1.0 / 2.0 / 3.0 files (LOD 0â€
 Files are read locally in the browser and never uploaded. The public site counts page views with Cloudflare Web
 Analytics (no cookies, no personal data); it never sees the files you open.
 
+**Try it online: [ozdemiroguzhan.github.io/CityLens](https://ozdemiroguzhan.github.io/CityLens/)**. Pick a sample on
+the start screen, or drop in your own `.gml` file.
+
 ![CityLens showing the FZK-Haus sample cut open by a section plane, with the object tree and file overview](docs/screenshot.png)
 
 ```bash
