@@ -6,6 +6,9 @@ import { styleFor } from './colors.js';
 const SKY_TOP = '#d9e1e9';
 const SKY_BOTTOM = '#f0f2f4';
 const HORIZON = 0xe6ebf0; // between the two, since the far grid edge can sit anywhere on screen
+// Textures are lit like the semantic colours; full white would wash them out under the scene's bright lights.
+const TEXTURE_TINT = 0xd8d8d8;
+const WRAP = { wrap: THREE.RepeatWrapping, mirror: THREE.MirroredRepeatWrapping };
 
 /** Soft vertical gradient used as the screen-space scene background. */
 function skyTexture() {
@@ -135,6 +138,125 @@ export class Viewer {
     return m;
   }
 
+  /**
+   * Material for one of a model's appearance surface data (texture or X3D material), per class: with wrap mode
+   * 'none' a texture covers only its own image, and the surface shows its class colour around it.
+   */
+  surfaceMaterial(model, i, category) {
+    const key = model.id + '|sd|' + i + '|' + category;
+    let m = this.materials.get(key);
+    if (!m) {
+      const sd = model.appearance.surfaceData[i];
+      m = new THREE.MeshLambertMaterial({
+        color: sd.type === 'material' ? new THREE.Color().setRGB(...sd.color, THREE.SRGBColorSpace) : TEXTURE_TINT,
+        map: sd.texture || null,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+        fog: false,
+      });
+      // transparency 1 would hide the surface altogether; exporters that write it (e.g. the FZK-Haus sample's roofs)
+      // mean opacity, so it is read as opaque.
+      const t = sd.type === 'material' && sd.transparency < 1 ? Math.max(sd.transparency, 0) : 0;
+      m.userData.baseOpacity = 1 - t;
+      m.userData.model = model;
+      if (sd.texture && !WRAP[sd.wrap]) {
+        const b = sd.border;
+        const outside = sd.wrap === 'border' && b.length >= 3
+          ? new THREE.Color().setRGB(b[0], b[1], b[2], THREE.SRGBColorSpace)
+          : new THREE.Color(styleFor(category).color);
+        m.onBeforeCompile = (shader) => {
+          shader.uniforms.outsideColor = { value: outside };
+          shader.fragmentShader = 'uniform vec3 outsideColor;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+            #ifdef USE_MAP
+              if (all(greaterThanEqual(vMapUv, vec2(0.0))) && all(lessThanEqual(vMapUv, vec2(1.0)))) {
+                diffuseColor *= texture2D(map, vMapUv);
+              } else {
+                diffuseColor.rgb = outsideColor;
+              }
+            #endif`);
+        };
+        m.customProgramCacheKey = () => 'texture-clip';
+      }
+      this.materials.set(key, m);
+      this.applyMaterialState(m);
+    }
+    return m;
+  }
+
+  /** Loads an image as a texture for a surface data's wrap mode; resolves to { texture } or rejects. */
+  loadTexture(url, wrap) {
+    return new THREE.TextureLoader().loadAsync(url).then((texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = texture.wrapT = WRAP[wrap] || THREE.ClampToEdgeWrapping;
+      texture.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+      return texture;
+    });
+  }
+
+  /**
+   * Shows appearance theme `ti` of a model (-1: semantic colours only). Surface data without a loaded texture
+   * (missing image) keep the semantic colour. The triangles of each bucket are regrouped by material through an
+   * index buffer; bucket.perm maps a drawn triangle back to its original one (for picking).
+   */
+  applyAppearance(model, ti) {
+    const sds = model.appearance?.surfaceData || [];
+    const usable = (i) => i >= 0 && (sds[i].type === 'material' || !!sds[i].texture);
+    for (const { mesh, bucket } of model.meshes) {
+      const geom = mesh.geometry;
+      const catMat = this.materialFor(model, bucket.category);
+      const a = ti >= 0 ? bucket.app?.[ti] : null;
+      geom.clearGroups();
+      if (!a || !a.sd.some(usable)) {
+        geom.setIndex(null);
+        if (geom.attributes.uv) geom.deleteAttribute('uv');
+        mesh.material = catMat;
+        bucket.perm = null;
+        continue;
+      }
+      // Group triangles by surface data; -1 (no appearance) first, drawn with the class colour.
+      const T = a.sd.length;
+      const order = [];
+      const byKey = new Map();
+      for (let t = 0; t < T; t++) {
+        const k = usable(a.sd[t]) ? a.sd[t] : -1;
+        if (!byKey.has(k)) { byKey.set(k, []); order.push(k); }
+        byKey.get(k).push(t);
+      }
+      order.sort((x, y) => x - y);
+      const index = new Uint32Array(T * 3);
+      const perm = new Int32Array(T);
+      const uv = new Float32Array(T * 6);
+      const mats = [];
+      let n = 0;
+      for (const k of order) {
+        const start = n;
+        const sd = k >= 0 ? sds[k] : null;
+        const img = sd?.texture?.image;
+        const w = sd?.pixelUV ? img.width : 1, h = sd?.pixelUV ? img.height : 1;
+        for (const t of byKey.get(k)) {
+          perm[n] = t;
+          for (let j = 0; j < 3; j++) {
+            const v = t * 3 + j;
+            index[n * 3 + j] = v;
+            // Georeferenced textures carry pixel coordinates with rows going down the image.
+            uv[v * 2] = sd?.pixelUV ? a.uv[v * 2] / w : a.uv[v * 2];
+            uv[v * 2 + 1] = sd?.pixelUV ? 1 - a.uv[v * 2 + 1] / h : a.uv[v * 2 + 1];
+          }
+          n++;
+        }
+        geom.addGroup(start * 3, (n - start) * 3, mats.length);
+        mats.push(k >= 0 ? this.surfaceMaterial(model, k, bucket.category) : catMat);
+      }
+      geom.setIndex(new THREE.BufferAttribute(index, 1));
+      geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      mesh.material = mats;
+      bucket.perm = perm;
+    }
+    this.requestRender();
+  }
+
   applyMaterialState(m) {
     const base = m.userData.baseOpacity;
     const opacity = this.xray ? Math.min(base, 0.18) : base;
@@ -210,6 +332,7 @@ export class Viewer {
       // Positions are kept on the mesh; drop the large JS arrays.
       b.triObject = Int32Array.from(b.triObject);
       b.triPolygon = Int32Array.from(b.triPolygon);
+      if (b.app) b.app = b.app.map((a) => a && { sd: Int32Array.from(a.sd), uv: Float32Array.from(a.uv) });
       b.positions = null;
       b.normals = null;
       b.edges = null;
@@ -231,6 +354,7 @@ export class Viewer {
     for (const [key, m] of this.materials) {
       if (m.userData.model === model) { m.dispose(); this.materials.delete(key); }
     }
+    for (const sd of model.appearance?.surfaceData || []) sd.texture?.dispose();
     model.edgeMaterial.dispose();
     this.models = this.models.filter((m) => m !== model);
     this.requestRender();
@@ -385,7 +509,8 @@ export class Viewer {
       const { model, bucket } = h.object.userData;
       if (model.band && (h.point.z < model.band.bottom || h.point.z > model.band.top)) continue;
       // Report the point in the model's own (unshifted) frame.
-      return { model, bucket, faceIndex: h.faceIndex, point: h.point.clone().sub(model.group.position) };
+      const faceIndex = bucket.perm ? bucket.perm[h.faceIndex] : h.faceIndex;
+      return { model, bucket, faceIndex, point: h.point.clone().sub(model.group.position) };
     }
     return null;
   }

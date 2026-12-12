@@ -21,6 +21,10 @@ npm run build    # static site in dist/
   `?sample=OGC-v3_FZK-Haus_LOD3_interior.gml`. Local test files in `GMLs/` are also listed during `npm run dev`,
   but are never part of the build
 - Semantic colouring (Roof / Wall / Floor / Ceiling / Door / Window / Room …), xlink-referenced geometry is drawn once
+- **Textures and materials** from the file's appearance (`ParameterizedTexture` with texture coordinates or
+  `TexCoordGen`, `GeoreferencedTexture`, `X3DMaterial`), with a picker when the file has several themes. Open the
+  texture images together with the GML, or drop the whole folder; images opened later fill in the missing ones.
+  **Textures** (`T`) switches back to the semantic colours
 - Toggle by **LOD** (buttons over the top left of the view) and by **class** (Alt+click = show only that one)
 - Object tree with search (id, name, attribute values)
 - File overview (version, CRS, counts, LODs, extent, classes) while nothing is selected
@@ -32,7 +36,7 @@ npm run build    # static site in dist/
 - Horizontal **section** plane for interiors (LOD4), **X-ray**, edges, PNG screenshot
 - **Side by side** layout for files that are far apart or in different CRSs
 
-Shortcuts: `F` zoom to selection · `Esc` clear · `Home` fit · `X` X-ray · `E` edges · `PageUp`/`PageDown` storey up/down
+Shortcuts: `F` zoom to selection · `Esc` clear · `Home` fit · `X` X-ray · `E` edges · `T` textures · `PageUp`/`PageDown` storey up/down
 
 ## Publishing
 - **GitHub Pages**: `.github/workflows/deploy.yml` builds and publishes the site on every push to `main` (or by hand
@@ -52,6 +56,7 @@ Shortcuts: `F` zoom to selection · `Esc` clear · `Home` fit · `X` X-ray · `E
 
 ## Code
 - `src/parser.js` – DOM-based CityGML parser + earcut triangulation into LOD/class buckets
+- `src/appearance.js` – appearance themes: textures, materials and texture coordinates per polygon
 - `src/viewer.js` – Three.js scene, materials, picking, highlighting, clipping
 - `src/main.js` – UI: panels, tree, properties, loading
 - `src/colors.js` – semantic colour scheme

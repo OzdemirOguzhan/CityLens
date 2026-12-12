@@ -40,18 +40,136 @@ const state = {
   storey: null, // active storey key (sortKey or height order, as string) or null for all
   ceilingsHidden: false, // floor mode hid CeilingSurface and should restore it on leaving
   expanded: new Set(), // tree node keys `${modelId}:${objIndex}`
+  textures: true, // show appearance textures and materials
+  theme: null, // chosen appearance theme name (files without it show their first theme)
+  assets: { byPath: new Map(), byName: new Map() }, // image files opened alongside GML files (lower-case keys)
 };
 let modelSeq = 0;
 
 // ---------------------------------------------------------------- loading
 
-async function loadText(text, fileName) {
+const GML_EXT = /\.(gml|xml|citygml)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|avif|tiff?)$/i;
+const TEXTURE_CONCURRENCY = 6;
+
+/** Resolves `uri` against directory path `dir` ('a/b/'), folding './' and '../'. No leading slash. */
+function joinPath(dir, uri) {
+  let u = uri.replace(/\\/g, '/');
+  try { u = decodeURI(u); } catch { /* keep as written */ }
+  const parts = [];
+  for (const seg of (u.startsWith('/') ? u : dir + u).split('/')) {
+    if (seg === '..') parts.pop();
+    else if (seg && seg !== '.') parts.push(seg);
+  }
+  return parts.join('/');
+}
+const dirOf = (path) => path.slice(0, path.lastIndexOf('/') + 1);
+const isAbsoluteUrl = (uri) => /^(https?:|data:|blob:)/i.test(uri);
+
+function addAsset({ file, path }) {
+  const key = path.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+  state.assets.byPath.set(key, file);
+  const name = key.split('/').pop();
+  if (!state.assets.byName.has(name)) state.assets.byName.set(name, []);
+  state.assets.byName.get(name).push(file);
+}
+
+/**
+ * Where a model's texture images come from: a function from imageURI to { url, revoke } or null.
+ * Bundled samples resolve next to the sample; opened files against the images opened or dropped with them
+ * (same relative path first, else the same file name anywhere).
+ */
+function imageSource(source) {
+  const dir = dirOf(source.path);
+  if (source.kind === 'sample') {
+    return (uri) => {
+      if (isAbsoluteUrl(uri)) return { url: uri };
+      const path = '/' + joinPath(dir, uri);
+      const url = sampleImages[path] ?? (import.meta.env.DEV ? path : null);
+      return url ? { url } : null;
+    };
+  }
+  return (uri) => {
+    if (isAbsoluteUrl(uri)) return { url: uri };
+    const rel = joinPath(dir, uri).toLowerCase();
+    const file = state.assets.byPath.get(rel) || state.assets.byName.get(rel.split('/').pop())?.[0];
+    return file ? { url: URL.createObjectURL(file), revoke: true } : null;
+  };
+}
+
+/** Loads the model's texture images that aren't loaded yet; true if any new one arrived. */
+async function loadTextures(model) {
+  const sds = model.appearance?.surfaceData || [];
+  // One load per image and wrap mode: surface data often share an image (texture atlases).
+  const jobs = new Map();
+  for (const sd of sds) {
+    if (sd.type !== 'texture' || sd.texture) continue;
+    const key = sd.image + '|' + sd.wrap;
+    if (!jobs.has(key)) jobs.set(key, []);
+    jobs.get(key).push(sd);
+  }
+  if (!jobs.size) return false;
+  const resolve = imageSource(model.source);
+  const queue = [...jobs.values()];
+  let done = 0, loaded = 0;
+  const total = queue.length;
+  async function worker() {
+    for (let list = queue.shift(); list; list = queue.shift()) {
+      const src = resolve(list[0].image);
+      let texture = null, status = 'missing';
+      if (src) {
+        try {
+          texture = await viewer.loadTexture(src.url, list[0].wrap);
+          status = 'ok';
+          loaded++;
+        } catch {
+          status = 'unreadable';
+        } finally {
+          if (src.revoke) URL.revokeObjectURL(src.url);
+        }
+      }
+      for (const sd of list) { sd.texture = texture; sd.status = status; }
+      showLoading(`Loading textures… ${++done} / ${total}`);
+    }
+  }
+  showLoading(`Loading textures… 0 / ${total}`);
+  await Promise.all(Array.from({ length: Math.min(TEXTURE_CONCURRENCY, total) }, worker));
+  return loaded > 0;
+}
+
+/** Appearance theme shown for a model: the chosen one if it has it, else its first; -1 for none. */
+function themeIndexFor(model) {
+  const themes = model.appearance?.themes;
+  if (!state.textures || !themes?.length) return -1;
+  const i = themes.indexOf(state.theme);
+  return i >= 0 ? i : 0;
+}
+
+function applyAppearances() {
+  for (const m of state.models) viewer.applyAppearance(m, themeIndexFor(m));
+}
+
+/** Images opened after their GML: fill in the textures that were missing. */
+async function retryMissingTextures() {
+  for (const m of state.models) {
+    if (m.source.kind !== 'file' || !m.appearance) continue;
+    try {
+      if (await loadTextures(m)) viewer.applyAppearance(m, themeIndexFor(m));
+    } finally {
+      hideLoading();
+    }
+  }
+  if (!state.selection) renderProps();
+}
+
+async function loadText(text, fileName, source = { kind: 'file', path: fileName }) {
   showLoading(`Parsing ${fileName}…`);
   await new Promise((r) => setTimeout(r, 30)); // let the overlay paint
   try {
     const t0 = performance.now();
     const model = parseCityGML(text, fileName);
     model.id = ++modelSeq;
+    model.source = source;
     model.visible = true;
     model.parseMs = performance.now() - t0;
     if (!model.polygons.length) throw new Error('No polygon geometry found in this file.');
@@ -77,6 +195,11 @@ async function loadText(text, fileName) {
 
     viewer.addModel(model, state.origin);
     state.models.push(model);
+    if (model.appearance) {
+      if (state.theme == null) state.theme = model.appearance.themes[0];
+      viewer.applyAppearance(model, themeIndexFor(model)); // materials show at once, textures once loaded
+      if (await loadTextures(model)) viewer.applyAppearance(model, themeIndexFor(model));
+    }
     for (const r of model.roots) state.expanded.add(`${model.id}:${r}`);
 
     if (!state.sideBySide && state.models.length > 1 && modelsFarApart()) state.sideBySide = true;
@@ -105,8 +228,36 @@ function applyLodDefaults(model) {
   }
 }
 
-async function loadFiles(files) {
-  for (const f of files) await loadText(await f.text(), f.name);
+/** entries: [{ file, path }], path relative to what was opened or dropped. Images become texture sources. */
+async function loadFiles(entries) {
+  const images = entries.filter((e) => IMAGE_EXT.test(e.file.name) && !GML_EXT.test(e.file.name));
+  const gmls = entries.filter((e) => !images.includes(e));
+  for (const e of images) addAsset(e);
+  for (const e of gmls) await loadText(await e.file.text(), e.file.name, { kind: 'file', path: e.path });
+  if (images.length && !gmls.length) await retryMissingTextures();
+}
+
+/** Files of a drop, walking into dropped folders (textures usually sit in a sub-folder next to the GML). */
+async function droppedFiles(dt) {
+  // Entries must be taken before the first await: the drop's data store closes after the event.
+  const entries = [...dt.items].map((it) => it.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return [...dt.files].map((file) => ({ file, path: file.name }));
+  const out = [];
+  async function visit(entry) {
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej));
+      out.push({ file, path: entry.fullPath.replace(/^\/+/, '') });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const e of batch) await visit(e);
+      }
+    }
+  }
+  for (const e of entries) await visit(e);
+  return out;
 }
 
 function showLoading(text) {
@@ -147,7 +298,20 @@ function refreshVisibility() {
 
 // ---------------------------------------------------------------- panels
 
+/** Textures toggle when a file has an appearance; theme picker when the files have more than one theme. */
+function renderAppearanceControls() {
+  const themes = [...new Set(state.models.flatMap((m) => m.appearance?.themes || []))];
+  if (!state.models.some((m) => m.appearance)) state.theme = null;
+  $('tex-toggle').hidden = !themes.length;
+  const sel = $('theme-select');
+  sel.hidden = themes.length < 2;
+  sel.disabled = !state.textures;
+  sel.replaceChildren(...themes.map((t) => h('option', { value: t }, t || '(no theme)')));
+  if (state.theme != null) sel.value = state.theme;
+}
+
 function refreshAll() {
+  renderAppearanceControls();
   renderFiles();
   renderLods();
   renderStoreys();
@@ -760,6 +924,7 @@ function renderOverview(div) {
       ['LODs', lods.join(', ') || '–'],
       ['Extent', `${(b.max.x - b.min.x).toFixed(1)} × ${(b.max.y - b.min.y).toFixed(1)} × ${(b.max.z - b.min.z).toFixed(1)} m`],
       m.storeys.length && ['Storeys', String(m.storeys.length)],
+      ...appearanceRows(m),
     ].filter(Boolean));
     t.querySelector('summary').classList.add('file-title');
     div.append(t);
@@ -772,6 +937,28 @@ function renderOverview(div) {
     ]));
   classes.classList.add('classes');
   div.append(classes);
+}
+
+function appearanceRows(m) {
+  const app = m.appearance;
+  if (!app) return [];
+  const images = new Map(); // image → loaded?
+  for (const sd of app.surfaceData) {
+    if (sd.type === 'texture') images.set(sd.image, images.get(sd.image) || sd.status === 'ok');
+  }
+  const materials = app.surfaceData.length - [...app.surfaceData].filter((sd) => sd.type === 'texture').length;
+  const missing = [...images].filter(([, ok]) => !ok).map(([img]) => img);
+  const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+  return [
+    ['Appearance', [
+      images.size && plural(images.size, 'texture image'),
+      materials && plural(materials, 'material'),
+    ].filter(Boolean).join(' · ')],
+    app.themes.length > 1 && ['Themes', app.themes.map((t) => t || '(no theme)').join(', ')],
+    missing.length && ['Missing textures', h('span', { title: missing.join('\n') },
+      `${missing.length} of ${images.size}. ${m.source.kind === 'file'
+        ? 'Open the images together with the file, or drop its whole folder.' : 'Not found next to the sample.'}`)],
+  ];
 }
 
 function table(title, rows) {
@@ -816,23 +1003,25 @@ function applyClip() {
 // ---------------------------------------------------------------- events
 
 $('file-input').addEventListener('change', async (e) => {
-  await loadFiles([...e.target.files]);
+  await loadFiles([...e.target.files].map((file) => ({ file, path: file.webkitRelativePath || file.name })));
   e.target.value = '';
 });
 
 // samples/ ships with the build. GMLs/ holds personal test files: listed in dev only, never bundled
 // (the lazy glob sits in a branch the production build drops).
+// A sample with textures sits in its own folder with its images, which ship with the build too.
 const sampleEntries = Object.entries(
-  import.meta.glob('/samples/*.{gml,xml}', { query: '?url', import: 'default', eager: true }),
+  import.meta.glob('/samples/**/*.{gml,xml}', { query: '?url', import: 'default', eager: true }),
 ).map(([path, url]) => [path, async () => url]);
+const sampleImages = import.meta.glob('/samples/**/*.{png,jpg,jpeg,gif,webp}', { query: '?url', import: 'default', eager: true });
 if (import.meta.env.DEV) {
-  sampleEntries.push(...Object.entries(import.meta.glob('/GMLs/*.{gml,xml}', { query: '?url', import: 'default' })));
+  sampleEntries.push(...Object.entries(import.meta.glob('/GMLs/**/*.{gml,xml}', { query: '?url', import: 'default' })));
 }
 const sampleSelect = $('sample-select');
 if (sampleEntries.length) {
   sampleSelect.hidden = false;
   for (const [path] of sampleEntries) {
-    const label = path.startsWith('/GMLs/') ? `GMLs/${path.split('/').pop()}` : path.split('/').pop();
+    const label = path.startsWith('/GMLs/') ? path.slice(1) : path.replace(/^\/samples\//, '');
     sampleSelect.append(h('option', { value: path }, label));
   }
   sampleSelect.append(h('option', { value: '*' }, 'Load all'));
@@ -844,6 +1033,7 @@ const FEATURED = [
   { file: 'OGC-v3_FZK-Haus_LOD3_interior.gml', title: 'FZK-Haus', meta: 'LOD 3 · rooms & furniture' },
   { file: 'OGC-v3_Opera-Lyon_LOD2.gml', title: 'Opéra de Lyon', meta: 'LOD 2 · real building' },
   { file: 'citygml4j-v3_LOD2_Buildings.gml', title: '100 buildings', meta: 'LOD 2 · neighbourhood' },
+  { file: 'OGC-v2_Appearance/OGC-v2_Appearance_Summer-Winter.gml', title: 'Textured house', meta: 'LOD 2 · summer / winter' },
 ];
 const featured = FEATURED.map((f) => ({ ...f, entry: sampleEntries.find(([path]) => path === `/samples/${f.file}`) }))
   .filter((f) => f.entry);
@@ -893,7 +1083,7 @@ async function loadSamples(list) {
       alert(`Could not download ${name}:\n${err.message}`);
       continue;
     }
-    await loadText(text, name);
+    await loadText(text, name, { kind: 'sample', path });
   }
 }
 
@@ -906,7 +1096,7 @@ vp.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   vp.classList.remove('dragging');
-  await loadFiles([...e.dataTransfer.files]);
+  await loadFiles(await droppedFiles(e.dataTransfer));
 });
 
 // Click (without dragging) picks; double-click zooms.
@@ -931,6 +1121,8 @@ syncPanelButtons();
 
 $('btn-fit').onclick =() => viewer.fitTo(viewer.visibleBox());
 $('chk-edges').onchange = (e) => viewer.setEdges(e.target.checked);
+$('chk-tex').onchange = (e) => { state.textures = e.target.checked; applyAppearances(); renderAppearanceControls(); };
+$('theme-select').onchange = (e) => { state.theme = e.target.value; applyAppearances(); };
 $('chk-xray').onchange = (e) => { viewer.setXray(e.target.checked); highlightSelection(false); };
 $('storey-all').onclick = () => setStorey(null);
 $('storey-up').onclick = () => stepStorey(1);
@@ -951,6 +1143,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'Home') viewer.fitTo(viewer.visibleBox());
   else if (e.key === 'x' || e.key === 'X') $('chk-xray').click();
   else if (e.key === 'e' || e.key === 'E') $('chk-edges').click();
+  else if ((e.key === 't' || e.key === 'T') && !$('tex-toggle').hidden) $('chk-tex').click();
   else if (e.key === 'PageUp') { e.preventDefault(); stepStorey(1); }
   else if (e.key === 'PageDown') { e.preventDefault(); stepStorey(-1); }
 });

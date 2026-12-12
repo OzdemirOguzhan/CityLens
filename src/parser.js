@@ -2,6 +2,7 @@
 // city objects plus triangulated geometry buckets grouped by LOD and semantic class.
 // Namespaces are matched loosely by localName so any CityGML flavour works.
 import earcut from 'earcut';
+import { readAppearances, polygonUVs } from './appearance.js';
 
 const SURFACE_TAGS = new Set(['Polygon', 'Triangle', 'PolygonPatch', 'Rectangle']);
 const NON_OBJECT_TAGS = new Set([
@@ -220,6 +221,18 @@ class Bucket {
     this.triPolygon = [];  // per triangle: polygon index
     this.edges = [];       // line segment endpoints (absolute)
     this.polygonCount = 0;
+    // Per appearance theme (by index), only once a polygon here has one: { sd: per triangle surface-data index
+    // or -1, uv: per vertex u, v }. Triangles added before then are back-filled as untextured.
+    this.app = null;
+  }
+
+  themeData(ti, themeCount) {
+    if (!this.app) this.app = new Array(themeCount).fill(null);
+    if (!this.app[ti]) {
+      const tris = this.triObject.length;
+      this.app[ti] = { sd: new Array(tris).fill(-1), uv: new Array(tris * 6).fill(0) };
+    }
+    return this.app[ti];
   }
 }
 
@@ -243,6 +256,22 @@ export function parseCityGML(text, fileName = 'file.gml') {
   const envSrs = root.querySelector('*|Envelope[srsName]');
   if (envSrs) srsName = envSrs.getAttribute('srsName');
 
+  // gml:id → element, built on first use (xlinked implicit geometry templates and appearances need it).
+  let idIndex = null;
+  function byId(id) {
+    if (!idIndex) {
+      idIndex = new Map();
+      for (const e of doc.getElementsByTagName('*')) {
+        const gid = gmlId(e);
+        if (gid) idIndex.set(gid, e);
+      }
+    }
+    return idIndex.get(id) || null;
+  }
+
+  const appearance = readAppearances(doc, byId);
+  const themeCount = appearance?.themes.length || 0;
+
   function bucketFor(lod, category) {
     const key = lod + '|' + category;
     let b = buckets.get(key);
@@ -261,9 +290,10 @@ export function parseCityGML(text, fileName = 'file.gml') {
     const outer = readRing(exterior);
     if (!outer) return;
     const rings = [outer];
+    const ringIds = [gmlId(exterior)];
     for (const r of interiors) {
       const pts = readRing(r);
-      if (pts) rings.push(pts);
+      if (pts) { rings.push(pts); ringIds.push(gmlId(r)); }
     }
     if (ctx.xf) for (const r of rings) applyTransform(r, ctx.xf);
     const tri = triangulate(rings);
@@ -285,6 +315,8 @@ export function parseCityGML(text, fileName = 'file.gml') {
     if (obj) { obj.lods.add(lod); obj.polygonCount++; }
 
     const { verts, tris, normal } = tri;
+    const pid = themeCount ? gmlId(el) : null;
+    if (b.app || ctx.tgt || (pid && appearance.targetIds.has(pid))) addAppearance(b, pid, ctx, rings, ringIds, tris);
     for (let i = 0; i < tris.length; i += 3) {
       for (let k = 0; k < 3; k++) {
         const vi = tris[i + k] * 3;
@@ -309,17 +341,23 @@ export function parseCityGML(text, fileName = 'file.gml') {
     }
   }
 
-  // gml:id → element, built on first use (only xlinked implicit geometry templates need it).
-  let idIndex = null;
-  function byId(id) {
-    if (!idIndex) {
-      idIndex = new Map();
-      for (const e of doc.getElementsByTagName('*')) {
-        const gid = gmlId(e);
-        if (gid) idIndex.set(gid, e);
+  /** Records, per theme, the texture or material of a polygon's triangles and their texture coordinates. */
+  function addAppearance(b, pid, ctx, rings, ringIds, tris) {
+    const ids = [pid, ...(ctx.tgt || [])];
+    for (let ti = 0; ti < themeCount; ti++) {
+      const { tex, mat } = appearance.lookup(ti, ids, ringIds);
+      const uvs = tex && polygonUVs(tex, appearance.surfaceData[tex.sd], rings, ringIds);
+      const sd = uvs ? tex.sd : mat;
+      if (sd < 0 && !b.app?.[ti]) continue;
+      const d = b.themeData(ti, themeCount);
+      for (let i = 0; i < tris.length; i += 3) {
+        d.sd.push(sd);
+        for (let k = 0; k < 3; k++) {
+          const vi = tris[i + k] * 2;
+          d.uv.push(uvs ? uvs[vi] : 0, uvs ? uvs[vi + 1] : 0);
+        }
       }
     }
-    return idIndex.get(id) || null;
   }
 
   /**
@@ -356,6 +394,11 @@ export function parseCityGML(text, fileName = 'file.gml') {
     if (isGml(el) && SURFACE_TAGS.has(ln)) {
       addPolygon(el, ctx);
       return;
+    }
+    // Surfaces that an appearance targets: the polygons inside them take its texture or material.
+    if (appearance && isGml(el)) {
+      const id = gmlId(el);
+      if (id && appearance.targetIds.has(id)) ctx = { ...ctx, tgt: [id, ...(ctx.tgt || [])] };
     }
     if (ln === 'ImplicitGeometry' && !isGml(el)) {
       addImplicit(el, ctx);
@@ -418,6 +461,8 @@ export function parseCityGML(text, fileName = 'file.gml') {
     idMap,
     buckets: [...buckets.values()],
     bbox,
+    // { themes, surfaceData } or null; per-triangle data sits in each bucket's `app`.
+    appearance: appearance && { themes: appearance.themes, surfaceData: appearance.surfaceData },
     roots: objects.filter((o) => o.parent < 0).map((o) => o.index),
   };
 }

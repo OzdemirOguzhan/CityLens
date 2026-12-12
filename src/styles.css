@@ -71,6 +71,7 @@ select.btn { padding-right: 6px; }
 .seg .btn:hover { position: relative; }
 #sample-select { width: 104px; }
 .toggle { display: flex; align-items: center; gap: 4px; cursor: pointer; padding: 0 4px; user-select: none; }
+.toggle[hidden] { display: none; }
 .toggle input { accent-color: var(--accent); }
 
 /* ---------- layout */
@@ -197,7 +198,8 @@ body.hide-left .panel.left, body.hide-right .panel.right { display: none; }
   letter-spacing: 0.08em;
   color: var(--muted);
 }
-.sample-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+/* Two per row, so four tiles make a square block instead of a row of three and one left over. */
+.sample-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sample-tile {
   display: flex;
   flex-direction: column;

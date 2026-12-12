@@ -26,8 +26,8 @@
       <span class="brand-sub">CityGML Viewer</span>
     </div>
     <div class="tool-group">
-      <label class="btn primary" title="Open CityGML files (.gml, .xml)">
-        <input id="file-input" type="file" accept=".gml,.xml,.citygml" multiple hidden />
+      <label class="btn primary" title="Open CityGML files (.gml, .xml), with their texture images if they have any">
+        <input id="file-input" type="file" accept=".gml,.xml,.citygml,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tif,.tiff" multiple hidden />
         Open…
       </label>
       <select id="sample-select" class="btn" title="Load a sample from the GMLs folder" hidden>
@@ -42,6 +42,8 @@
       <label class="toggle"><input type="checkbox" id="chk-edges" checked /> Edges</label>
       <label class="toggle"><input type="checkbox" id="chk-xray" /> X-ray</label>
       <label class="toggle" title="Arrange files next to each other instead of at their real coordinates"><input type="checkbox" id="chk-side" /> Side by side</label>
+      <label class="toggle" id="tex-toggle" title="Show the file's textures and materials (T)" hidden><input type="checkbox" id="chk-tex" checked /> Textures</label>
+      <select id="theme-select" class="btn" title="Appearance theme" hidden></select>
     </div>
     <div class="tool-group section-tool">
       <label class="toggle"><input type="checkbox" id="chk-clip" /> Section</label>
