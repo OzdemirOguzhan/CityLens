@@ -30,9 +30,19 @@ function gmlId(el) {
     || el.getAttribute('gml:id') || el.getAttribute('id') || null;
 }
 
+/**
+ * An upper-case element of a schema other than CityGML and GML (an ADE, ISO metadata …) without a gml:id: a data type
+ * that groups values, not a feature. ADE features carry ids; core CityGML features may not, so this is only applied
+ * outside CityGML's own namespaces.
+ */
+function isForeignDataType(el) {
+  const ns = el.namespaceURI || '';
+  return isUpper(el.localName) && !!ns && !/opengis\.net\/(citygml|gml)/i.test(ns) && !gmlId(el);
+}
+
 function isCityObject(el) {
   const ln = el.localName;
-  if (!isUpper(ln) || NON_OBJECT_TAGS.has(ln) || isGml(el)) return false;
+  if (!isUpper(ln) || NON_OBJECT_TAGS.has(ln) || isGml(el) || isForeignDataType(el)) return false;
   const ns = el.namespaceURI || '';
   if (/xAL|appearance|xlink/i.test(ns)) return false;
   const parent = el.parentElement;
@@ -72,6 +82,9 @@ function readAttributes(el, obj) {
       const refs = f.highReference && f.lowReference
         ? ` (${childText(f.lowReference)} → ${childText(f.highReference)})` : '';
       obj.attributes.push({ name: 'height' + refs, value: `${childText(f.value)}${uom ? ' ' + uom : ''}` });
+    } else if (c.firstElementChild && isForeignDataType(c.firstElementChild)) {
+      // ADE data: <ade:someAttribute><ade:SomeAttribute><ade:value>… becomes a group of attributes.
+      for (const d of c.children) if (isForeignDataType(d)) obj.attributeGroups.push(readDataType(d));
     } else if (c.children.length === 0) {
       const v = childText(c);
       if (!v) continue;
@@ -79,6 +92,28 @@ function readAttributes(el, obj) {
       obj.attributes.push({ name: ln, value: uom ? `${v} ${uom}` : v });
     }
   }
+}
+
+/** A data type's values as { title, attributes }; nested properties are named by path ("a.b"). */
+function readDataType(el) {
+  const group = { title: el.localName, attributes: [] };
+  (function collect(e, path) {
+    for (const c of e.children) {
+      if (isGml(c)) continue; // geometry
+      const ln = c.localName;
+      if (isUpper(ln)) {
+        if (!gmlId(c)) collect(c, path); // a nested data type adds no name of its own; a feature is read on its own
+      } else if (c.children.length) {
+        collect(c, path + ln + '.');
+      } else {
+        const v = childText(c) || c.getAttributeNS(XLINK, 'href') || '';
+        if (!v) continue;
+        const uom = (c.getAttribute('uom') || '').replace(/^#/, '');
+        group.attributes.push({ name: path + ln, value: uom ? `${v} ${uom}` : v });
+      }
+    }
+  })(el, '');
+  return group;
 }
 
 function readGenericAttribute(el, out, prefix) {
@@ -432,6 +467,7 @@ export function parseCityGML(text, fileName = 'file.gml', options = {}) {
         prefix: el.prefix || '',
         name: '',
         attributes: [],
+        attributeGroups: [], // values of ADE data types: [{ title, attributes }]
         members: [],
         groupParent: null,
         parent: ctx.obj,

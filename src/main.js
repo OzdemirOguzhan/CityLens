@@ -805,7 +805,8 @@ function renderSearch(tree, q) {
   let n = 0;
   outer: for (const m of state.models) {
     for (const o of m.objects) {
-      const hay = [o.id, o.name, o.type, ...o.attributes.map((a) => a.value)].join(' ').toLowerCase();
+      const hay = [o.id, o.name, o.type, ...o.attributes.map((a) => a.value),
+        ...o.attributeGroups.flatMap((g) => g.attributes.map((a) => a.value))].join(' ').toLowerCase();
       if (!hay.includes(q)) continue;
       ul.append(h('li', {}, h('div', {
         class: 'tree-row' + (state.selection?.model === m && state.selection.obj === o.index ? ' selected' : ''),
@@ -899,6 +900,16 @@ function renderProps() {
   div.append(table('General', rows));
 
   if (o.attributes.length) div.append(table('Attributes', o.attributes.map((a) => [a.name, a.value])));
+  // ADE data blocks, one table each; numbered when a type repeats, folded when there are many.
+  const seen = new Map();
+  const many = o.attributeGroups.length > 3;
+  for (const g of o.attributeGroups) {
+    const total = o.attributeGroups.filter((x) => x.title === g.title).length;
+    const n = (seen.get(g.title) || 0) + 1;
+    seen.set(g.title, n);
+    const title = total > 1 ? `${g.title} ${n}` : g.title;
+    div.append(table(title, g.attributes.length ? g.attributes.map((a) => [a.name, a.value]) : [['', '–']], !many));
+  }
 
   const rel = [];
   if (o.groupParent) {
@@ -984,8 +995,8 @@ function appearanceRows(m) {
   ];
 }
 
-function table(title, rows) {
-  return h('details', { class: 'ptable', open: true },
+function table(title, rows, open = true) {
+  return h('details', { class: 'ptable', open },
     h('summary', {}, title),
     h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))));
 }

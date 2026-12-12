@@ -30,7 +30,7 @@ npm run build    # static site in dist/
 - Toggle by **LOD** (buttons over the top left of the view) and by **class** (Alt+click = show only that one)
 - Object tree with search (id, name, attribute values)
 - File overview (version, CRS, counts, LODs, extent, classes) while nothing is selected
-- Click to pick: properties, generic attributes, group relations, polygon id, area and point in the source CRS
+- Click to pick: properties, generic attributes, ADE data (values grouped per data type, e.g. a flood risk block), group relations, polygon id, area and point in the source CRS
 - **Storey filter** (CityGML 3.0 `Storey` objects): a lift-style picker under the view cube shows one floor at a time, ordered by `sortKey` or height. Each
   file is clipped to its own storey's height band; picking a storey hides ceilings, and "All" restores them
 - **View cube**: click a face for that side, an edge for the 45° view between two sides, a corner for the
