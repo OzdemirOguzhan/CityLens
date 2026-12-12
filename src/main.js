@@ -43,6 +43,7 @@ const state = {
   textures: true, // show appearance textures and materials
   theme: null, // chosen appearance theme name (files without it show their first theme)
   assets: { byPath: new Map(), byName: new Map() }, // image files opened alongside GML files (lower-case keys)
+  geoFrame: null, // shared local metric frame of files in a geographic CRS (lat / lon), so their tiles line up
 };
 let modelSeq = 0;
 
@@ -55,7 +56,7 @@ const TEXTURE_CONCURRENCY = 16;
 /** Resolves `uri` against directory path `dir` ('a/b/'), folding './' and '../'. No leading slash. */
 function joinPath(dir, uri) {
   let u = uri.replace(/\\/g, '/');
-  try { u = decodeURI(u); } catch { /* keep as written */ }
+  try { u = decodeURIComponent(u); } catch { /* a literal '%': keep as written */ }
   const parts = [];
   for (const seg of (u.startsWith('/') ? u : dir + u).split('/')) {
     if (seg === '..') parts.pop();
@@ -85,7 +86,8 @@ function imageSource(source) {
     return (uri) => {
       if (isAbsoluteUrl(uri)) return { url: uri };
       const path = '/' + joinPath(dir, uri);
-      const url = sampleImages[path] ?? (import.meta.env.DEV ? path : null);
+      // Names can hold spaces and '#' (PLATEAU's "Material #79.jpg"), which a URL needs escaped.
+      const url = sampleImages[path] ?? (import.meta.env.DEV ? path.split('/').map(encodeURIComponent).join('/') : null);
       return url ? { url } : null;
     };
   }
@@ -177,7 +179,8 @@ async function loadText(text, fileName, source = { kind: 'file', path: fileName 
   await new Promise((r) => setTimeout(r, 30)); // let the overlay paint
   try {
     const t0 = performance.now();
-    const model = parseCityGML(text, fileName);
+    const model = parseCityGML(text, fileName, { geoFrame: state.geoFrame });
+    if (model.geo) state.geoFrame ||= model.geo.frame;
     model.id = ++modelSeq;
     model.source = source;
     model.visible = true;
@@ -285,6 +288,7 @@ function removeModel(model) {
   if (state.storey != null && !storeyList().some((s) => s.key === state.storey)) setStorey(null);
   if (!state.models.length) {
     state.origin = null;
+    state.geoFrame = null;
     state.lodVisible.clear();
     state.catVisible.clear();
     state.storey = null;
@@ -594,7 +598,7 @@ function renderStatus() {
       h('span', { class: 'sb-tris' }, ' · ', h('b', {}, tris.toLocaleString()), ' triangles')),
     h('span', { class: 'sb-right' },
       p && h('span', { class: 'sb-coord', title: 'Picked point in the source CRS' },
-        ...['x', 'y', 'z'].map((k, i) => [h('span', { class: 'k' }, k.toUpperCase()), (p[k] + state.origin[i]).toFixed(3)])),
+        ...sourceCoords(state.selection.model, p).map(([k, v]) => [h('span', { class: 'k' }, k), v])),
       state.selection && h('button', {
         class: 'sel-chip', title: 'Show properties', onclick: () => setPanel('right', true),
       }, objLabel(state.selection.model.objects[state.selection.obj]))),
@@ -671,9 +675,18 @@ function syncPanelButtons() {
   $('toggle-right').classList.toggle('active', panelOpen('right'));
 }
 
-function fmtPoint(p) {
+/** A model-local point back in the file's CRS: [[label, value], …] (latitude / longitude for geographic CRSs). */
+function sourceCoords(model, p) {
   const o = state.origin;
-  return `X ${(p.x + o[0]).toFixed(3)}  Y ${(p.y + o[1]).toFixed(3)}  Z ${(p.z + o[2]).toFixed(3)}`;
+  const x = p.x + o[0], y = p.y + o[1], z = (p.z + o[2]).toFixed(3);
+  if (!model?.geo) return [['X', x.toFixed(3)], ['Y', y.toFixed(3)], ['Z', z]];
+  const [lat, lon] = model.geo.frame.toGeographic(x, y);
+  const ll = [['Lat', lat.toFixed(7)], ['Lon', lon.toFixed(7)]];
+  return [...(model.geo.latFirst ? ll : ll.reverse()), ['H', z]];
+}
+
+function fmtPoint(p, model) {
+  return sourceCoords(model, p).map(([k, v]) => `${k} ${v}`).join('  ');
 }
 
 // ---------------------------------------------------------------- tree
@@ -905,7 +918,7 @@ function renderProps() {
       ['Polygon id', p.id || '–'],
       ['LOD', LOD_LABELS[p.lod] || p.lod],
       ['Area', `${p.area.toFixed(3)} m²`],
-      s.point && ['Point', h('span', { class: 'mono' }, fmtPoint(s.point))],
+      s.point && ['Point', h('span', { class: 'mono' }, fmtPoint(s.point, model))],
     ].filter(Boolean)));
   }
 
@@ -928,7 +941,7 @@ function renderOverview(div) {
     for (const k of m.buckets) byClass.set(k.category, (byClass.get(k.category) || 0) + k.polygonCount);
     const t = table(m.fileName, [
       ['Version', `CityGML ${m.version}`],
-      ['CRS', m.srsName || 'not stated'],
+      ['CRS', m.geo ? `${m.srsName} (latitude / longitude, drawn in metres)` : m.srsName || 'not stated'],
       ['Objects', m.objects.length.toLocaleString()],
       ['Polygons', m.polygons.length.toLocaleString()],
       ['LODs', lods.join(', ') || '–'],

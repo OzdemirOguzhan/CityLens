@@ -25,6 +25,8 @@ npm run build    # static site in dist/
   `TexCoordGen`, `GeoreferencedTexture`, `X3DMaterial`), with a picker when the file has several themes. Open the
   texture images together with the GML, or drop the whole folder; images opened later fill in the missing ones.
   **Textures** (`T`) switches back to the semantic colours
+- Files in a **geographic CRS** (latitude / longitude, e.g. Japan's PLATEAU in EPSG:6697) are drawn in metres around a
+  shared reference point, so neighbouring tiles line up; picked points show latitude / longitude
 - Toggle by **LOD** (buttons over the top left of the view) and by **class** (Alt+click = show only that one)
 - Object tree with search (id, name, attribute values)
 - File overview (version, CRS, counts, LODs, extent, classes) while nothing is selected
@@ -58,6 +60,7 @@ Shortcuts: `F` zoom to selection · `Esc` clear · `Home` fit · `X` X-ray · `E
 - `src/parser.js` – DOM-based CityGML parser + earcut triangulation into LOD/class buckets
 - `src/appearance.js` – appearance themes: textures, materials and texture coordinates per polygon
 - `src/atlas.js` – packs the many small facade photos of city models onto a few texture pages
+- `src/geographic.js` – latitude / longitude to local metres for geographic CRSs
 - `src/viewer.js` – Three.js scene, materials, picking, highlighting, clipping
 - `src/main.js` – UI: panels, tree, properties, loading
 - `src/colors.js` – semantic colour scheme

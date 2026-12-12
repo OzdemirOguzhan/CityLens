@@ -3,6 +3,7 @@
 // Namespaces are matched loosely by localName so any CityGML flavour works.
 import earcut from 'earcut';
 import { readAppearances, polygonUVs } from './appearance.js';
+import { geographicAxes, geoFrame } from './geographic.js';
 
 const SURFACE_TAGS = new Set(['Polygon', 'Triangle', 'PolygonPatch', 'Rectangle']);
 const NON_OBJECT_TAGS = new Set([
@@ -236,7 +237,11 @@ class Bucket {
   }
 }
 
-export function parseCityGML(text, fileName = 'file.gml') {
+/**
+ * options.geoFrame: the local frame of earlier files in a geographic CRS, so tiles of one area line up; the first
+ * such file sets one up around its first point (returned as model.geo.frame).
+ */
+export function parseCityGML(text, fileName = 'file.gml', options = {}) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   const perr = doc.getElementsByTagName('parsererror')[0];
   if (perr) throw new Error('XML parse error: ' + perr.textContent.slice(0, 300));
@@ -255,6 +260,16 @@ export function parseCityGML(text, fileName = 'file.gml') {
 
   const envSrs = root.querySelector('*|Envelope[srsName]');
   if (envSrs) srsName = envSrs.getAttribute('srsName');
+  // Latitude / longitude become metres east / north of a reference point (see geographic.js).
+  const geo = geographicAxes(srsName || root.querySelector('[srsName]')?.getAttribute('srsName'));
+  let frame = geo ? options.geoFrame || null : null;
+  function toLocal(r) {
+    for (let i = 0; i < r.length; i += 3) {
+      const lat = geo.latFirst ? r[i] : r[i + 1], lon = geo.latFirst ? r[i + 1] : r[i];
+      frame ||= geoFrame(lat, lon);
+      [r[i], r[i + 1]] = frame.toLocal(lat, lon);
+    }
+  }
 
   // gml:id → element, built on first use (xlinked implicit geometry templates and appearances need it).
   let idIndex = null;
@@ -296,6 +311,9 @@ export function parseCityGML(text, fileName = 'file.gml') {
       if (pts) { rings.push(pts); ringIds.push(gmlId(r)); }
     }
     if (ctx.xf) for (const r of rings) applyTransform(r, ctx.xf);
+    // Texture coordinates generated from world coordinates need the file's own.
+    const srcRings = geo && themeCount ? rings.map((r) => r.slice()) : rings;
+    if (geo) for (const r of rings) toLocal(r);
     const tri = triangulate(rings);
     if (!tri) return;
     if (!srsName) srsName = el.getAttribute('srsName') || null;
@@ -316,7 +334,7 @@ export function parseCityGML(text, fileName = 'file.gml') {
 
     const { verts, tris, normal } = tri;
     const pid = themeCount ? gmlId(el) : null;
-    if (b.app || ctx.tgt || (pid && appearance.targetIds.has(pid))) addAppearance(b, pid, ctx, rings, ringIds, tris);
+    if (b.app || ctx.tgt || (pid && appearance.targetIds.has(pid))) addAppearance(b, pid, ctx, srcRings, ringIds, tris);
     for (let i = 0; i < tris.length; i += 3) {
       for (let k = 0; k < 3; k++) {
         const vi = tris[i + k] * 3;
@@ -463,6 +481,8 @@ export function parseCityGML(text, fileName = 'file.gml') {
     bbox,
     // { themes, surfaceData } or null; per-triangle data sits in each bucket's `app`.
     appearance: appearance && { themes: appearance.themes, surfaceData: appearance.surfaceData },
+    // Geographic CRS: coordinates are local metres in `frame`; latFirst gives the file's axis order.
+    geo: geo && frame ? { frame, latFirst: geo.latFirst } : null,
     roots: objects.filter((o) => o.parent < 0).map((o) => o.index),
   };
 }
