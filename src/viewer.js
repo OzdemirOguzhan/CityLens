@@ -49,6 +49,10 @@ export class Viewer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.localClippingEnabled = true;
     container.appendChild(this.renderer.domElement);
+    // The browser drops the WebGL context when the GPU runs out of memory (or its driver resets). three.js rebuilds
+    // its state when the context comes back; the app is told so it can let go of what can't be rebuilt (textures).
+    this.renderer.domElement.addEventListener('webglcontextlost', () => this.onContextLost?.());
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => this.requestRender());
 
     this.scene = new THREE.Scene();
     this.scene.background = skyTexture();
@@ -190,6 +194,26 @@ export class Viewer {
       this.applyMaterialState(m);
     }
     return m;
+  }
+
+  /**
+   * Lets go of a model's textures after the context was lost: atlas pages keep no copy of their pixels once uploaded,
+   * and re-uploading everything could run the GPU out of memory again. Surface data are marked 'dropped'; materials
+   * (X3DMaterial) stay. Call applyAppearance afterwards.
+   */
+  dropTextures(model) {
+    for (const sd of model.appearance?.surfaceData || []) {
+      if (sd.type !== 'texture' || !sd.texture) continue;
+      sd.texture.dispose();
+      sd.texture = null;
+      delete sd.atlas;
+      sd.status = 'dropped';
+    }
+    for (const t of model.atlasPages || []) t.dispose();
+    model.atlasPages = [];
+    for (const [key, m] of this.materials) {
+      if (m.userData.model === model && m.map) { m.dispose(); this.materials.delete(key); }
+    }
   }
 
   /** Material for one of a model's atlas pages. */

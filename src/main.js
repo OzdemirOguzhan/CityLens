@@ -108,7 +108,8 @@ async function loadTextures(model) {
   // One decode per image: surface data often share an image.
   const jobs = new Map();
   for (const sd of sds) {
-    if (sd.type !== 'texture' || sd.texture) continue;
+    // Textures dropped after the GPU ran out of memory stay dropped until the file is opened again.
+    if (sd.type !== 'texture' || sd.texture || sd.status === 'dropped') continue;
     if (!jobs.has(sd.image)) jobs.set(sd.image, []);
     jobs.get(sd.image).push(sd);
   }
@@ -161,6 +162,24 @@ function applyAppearances() {
   for (const m of state.models) viewer.applyAppearance(m, themeIndexFor(m));
 }
 
+// Without this the view would just go blank. The geometry comes back by itself with the context; textures don't.
+viewer.onContextLost = () => {
+  const textured = state.models.some((m) => m.appearance?.surfaceData.some((sd) => sd.texture));
+  for (const m of state.models) viewer.dropTextures(m);
+  if (textured) {
+    state.textures = false;
+    state.texturesLost = true; // the next textured file switches them back on
+    $('chk-tex').checked = false;
+  }
+  applyAppearances();
+  renderAppearanceControls();
+  if (!state.selection) renderProps();
+  setTimeout(() => alert(textured
+    ? 'The graphics card dropped the 3D view, most likely because it ran out of memory. The view has been restored '
+      + 'without textures. Open fewer textured files at once, then open the file again to get its textures back.'
+    : 'The graphics card dropped the 3D view and it has been restored.'));
+};
+
 /** Images opened after their GML: fill in the textures that were missing. */
 async function retryMissingTextures() {
   for (const m of state.models) {
@@ -210,6 +229,11 @@ async function loadText(text, fileName, source = { kind: 'file', path: fileName 
     state.models.push(model);
     if (model.appearance) {
       if (state.theme == null) state.theme = model.appearance.themes[0];
+      if (state.texturesLost) {
+        state.texturesLost = false;
+        state.textures = true;
+        $('chk-tex').checked = true;
+      }
       viewer.applyAppearance(model, themeIndexFor(model)); // materials show at once, textures once loaded
       if (await loadTextures(model)) viewer.applyAppearance(model, themeIndexFor(model));
     }
@@ -981,7 +1005,8 @@ function appearanceRows(m) {
     if (sd.type === 'texture') images.set(sd.image, images.get(sd.image) || sd.status === 'ok');
   }
   const materials = app.surfaceData.length - [...app.surfaceData].filter((sd) => sd.type === 'texture').length;
-  const missing = [...images].filter(([, ok]) => !ok).map(([img]) => img);
+  const dropped = app.surfaceData.some((sd) => sd.status === 'dropped');
+  const missing = dropped ? [] : [...images].filter(([, ok]) => !ok).map(([img]) => img);
   const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
   return [
     ['Appearance', [
@@ -989,6 +1014,7 @@ function appearanceRows(m) {
       materials && plural(materials, 'material'),
     ].filter(Boolean).join(' · ')],
     app.themes.length > 1 && ['Themes', app.themes.map((t) => t || '(no theme)').join(', ')],
+    dropped && ['Textures', 'Switched off after the graphics card ran out of memory. Open the file again to load them.'],
     missing.length && ['Missing textures', h('span', { title: missing.join('\n') },
       `${missing.length.toLocaleString()} of ${images.size.toLocaleString()}. ${m.source.kind === 'file'
         ? 'Open the images together with the file, or drop its whole folder.' : 'Not found next to the sample.'}`)],
@@ -1155,7 +1181,12 @@ syncPanelButtons();
 
 $('btn-fit').onclick =() => viewer.fitTo(viewer.visibleBox());
 $('chk-edges').onchange = (e) => viewer.setEdges(e.target.checked);
-$('chk-tex').onchange = (e) => { state.textures = e.target.checked; applyAppearances(); renderAppearanceControls(); };
+$('chk-tex').onchange = (e) => {
+  state.textures = e.target.checked;
+  state.texturesLost = false;
+  applyAppearances();
+  renderAppearanceControls();
+};
 $('theme-select').onchange = (e) => { state.theme = e.target.value; applyAppearances(); };
 $('chk-xray').onchange = (e) => { viewer.setXray(e.target.checked); highlightSelection(false); };
 $('storey-all').onclick = () => setStorey(null);
