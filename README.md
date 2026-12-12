@@ -57,6 +57,7 @@ Shortcuts: `F` zoom to selection · `Esc` clear · `Home` fit · `X` X-ray · `E
 ## Code
 - `src/parser.js` – DOM-based CityGML parser + earcut triangulation into LOD/class buckets
 - `src/appearance.js` – appearance themes: textures, materials and texture coordinates per polygon
+- `src/atlas.js` – packs the many small facade photos of city models onto a few texture pages
 - `src/viewer.js` – Three.js scene, materials, picking, highlighting, clipping
 - `src/main.js` – UI: panels, tree, properties, loading
 - `src/colors.js` – semantic colour scheme

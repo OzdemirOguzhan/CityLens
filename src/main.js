@@ -50,7 +50,7 @@ let modelSeq = 0;
 
 const GML_EXT = /\.(gml|xml|citygml)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|avif|tiff?)$/i;
-const TEXTURE_CONCURRENCY = 6;
+const TEXTURE_CONCURRENCY = 16;
 
 /** Resolves `uri` against directory path `dir` ('a/b/'), folding './' and '../'. No leading slash. */
 function joinPath(dir, uri) {
@@ -75,7 +75,7 @@ function addAsset({ file, path }) {
 }
 
 /**
- * Where a model's texture images come from: a function from imageURI to { url, revoke } or null.
+ * Where a model's texture images come from: a function from imageURI to { url } or { file }, or null.
  * Bundled samples resolve next to the sample; opened files against the images opened or dropped with them
  * (same relative path first, else the same file name anywhere).
  */
@@ -93,47 +93,57 @@ function imageSource(source) {
     if (isAbsoluteUrl(uri)) return { url: uri };
     const rel = joinPath(dir, uri).toLowerCase();
     const file = state.assets.byPath.get(rel) || state.assets.byName.get(rel.split('/').pop())?.[0];
-    return file ? { url: URL.createObjectURL(file), revoke: true } : null;
+    return file ? { file } : null;
   };
 }
 
-/** Loads the model's texture images that aren't loaded yet; true if any new one arrived. */
+/**
+ * Decodes the model's texture images that aren't loaded yet and turns them into textures (atlas pages for the many
+ * small photos of city models); true if any new one arrived.
+ */
 async function loadTextures(model) {
   const sds = model.appearance?.surfaceData || [];
-  // One load per image and wrap mode: surface data often share an image (texture atlases).
+  // One decode per image: surface data often share an image.
   const jobs = new Map();
   for (const sd of sds) {
     if (sd.type !== 'texture' || sd.texture) continue;
-    const key = sd.image + '|' + sd.wrap;
-    if (!jobs.has(key)) jobs.set(key, []);
-    jobs.get(key).push(sd);
+    if (!jobs.has(sd.image)) jobs.set(sd.image, []);
+    jobs.get(sd.image).push(sd);
   }
   if (!jobs.size) return false;
   const resolve = imageSource(model.source);
-  const queue = [...jobs.values()];
-  let done = 0, loaded = 0;
-  const total = queue.length;
+  const lists = [...jobs.values()];
+  const total = lists.length;
+  let next = 0, done = 0, loaded = 0, shown = 0;
   async function worker() {
-    for (let list = queue.shift(); list; list = queue.shift()) {
+    while (next < total) {
+      const list = lists[next++];
       const src = resolve(list[0].image);
-      let texture = null, status = 'missing';
+      let bitmap = null, status = 'missing';
       if (src) {
         try {
-          texture = await viewer.loadTexture(src.url, list[0].wrap);
+          bitmap = await viewer.decodeImage(src);
           status = 'ok';
           loaded++;
         } catch {
           status = 'unreadable';
-        } finally {
-          if (src.revoke) URL.revokeObjectURL(src.url);
         }
       }
-      for (const sd of list) { sd.texture = texture; sd.status = status; }
-      showLoading(`Loading textures… ${++done} / ${total}`);
+      for (const sd of list) {
+        sd.status = status;
+        if (bitmap) { sd.bitmap = bitmap; sd.width = bitmap.width; sd.height = bitmap.height; }
+      }
+      done++;
+      if (performance.now() - shown > 100) { shown = performance.now(); showLoading(`Loading textures… ${done.toLocaleString()} / ${total.toLocaleString()}`); }
     }
   }
-  showLoading(`Loading textures… 0 / ${total}`);
+  showLoading(`Loading textures… 0 / ${total.toLocaleString()}`);
   await Promise.all(Array.from({ length: Math.min(TEXTURE_CONCURRENCY, total) }, worker));
+  if (loaded) {
+    showLoading('Packing textures…');
+    await new Promise((r) => setTimeout(r, 30));
+    viewer.buildTextures(model);
+  }
   return loaded > 0;
 }
 
@@ -956,7 +966,7 @@ function appearanceRows(m) {
     ].filter(Boolean).join(' · ')],
     app.themes.length > 1 && ['Themes', app.themes.map((t) => t || '(no theme)').join(', ')],
     missing.length && ['Missing textures', h('span', { title: missing.join('\n') },
-      `${missing.length} of ${images.size}. ${m.source.kind === 'file'
+      `${missing.length.toLocaleString()} of ${images.size.toLocaleString()}. ${m.source.kind === 'file'
         ? 'Open the images together with the file, or drop its whole folder.' : 'Not found next to the sample.'}`)],
   ];
 }

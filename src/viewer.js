@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { styleFor } from './colors.js';
+import { packAtlas } from './atlas.js';
 
 const SKY_TOP = '#d9e1e9';
 const SKY_BOTTOM = '#f0f2f4';
@@ -9,6 +10,12 @@ const HORIZON = 0xe6ebf0; // between the two, since the far grid edge can sit an
 // Textures are lit like the semantic colours; full white would wash them out under the scene's bright lights.
 const TEXTURE_TINT = 0xd8d8d8;
 const WRAP = { wrap: THREE.RepeatWrapping, mirror: THREE.MirroredRepeatWrapping };
+const UV_SLACK = 0.002; // texture coordinates this far outside [0, 1] still count as inside (atlas packing)
+
+/** Texture coordinates of a surface data as [0, 1] image coordinates (georeferenced ones come in pixels). */
+function imageUV(sd, u, v) {
+  return sd.pixelUV ? [u / sd.width, 1 - v / sd.height] : [u, v];
+}
 
 /** Soft vertical gradient used as the screen-space scene background. */
 function skyTexture() {
@@ -185,14 +192,107 @@ export class Viewer {
     return m;
   }
 
-  /** Loads an image as a texture for a surface data's wrap mode; resolves to { texture } or rejects. */
-  loadTexture(url, wrap) {
-    return new THREE.TextureLoader().loadAsync(url).then((texture) => {
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.wrapS = texture.wrapT = WRAP[wrap] || THREE.ClampToEdgeWrapping;
-      texture.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
-      return texture;
-    });
+  /** Material for one of a model's atlas pages. */
+  atlasMaterial(model, page) {
+    const key = model.id + '|atlas|' + page;
+    let m = this.materials.get(key);
+    if (!m) {
+      m = new THREE.MeshLambertMaterial({
+        color: TEXTURE_TINT,
+        map: model.atlasPages[page],
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+        fog: false,
+      });
+      m.userData.baseOpacity = 1;
+      m.userData.model = model;
+      this.materials.set(key, m);
+      this.applyMaterialState(m);
+    }
+    return m;
+  }
+
+  /** Decodes an image ({ file } or { url }) into an ImageBitmap with row 0 at the bottom, as textures want it. */
+  async decodeImage(src) {
+    let blob = src.file;
+    if (!blob) {
+      const res = await fetch(src.url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      blob = await res.blob();
+    }
+    return createImageBitmap(blob, { imageOrientation: 'flipY' });
+  }
+
+  _texture(image, wrap) {
+    const t = image instanceof HTMLCanvasElement ? new THREE.CanvasTexture(image) : new THREE.Texture(image);
+    t.flipY = false; // bitmaps come flipped already, atlas pages are laid out bottom row first
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = WRAP[wrap] || THREE.ClampToEdgeWrapping;
+    t.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /**
+   * Turns the decoded images of a model's surface data (sd.bitmap, set by the loader) into textures. Images used
+   * only inside their own bounds go onto shared atlas pages (sd.atlas); repeating or larger ones get a texture each.
+   */
+  buildTextures(model) {
+    const sds = model.appearance?.surfaceData || [];
+    const fresh = sds.filter((sd) => sd.bitmap && !sd.texture);
+    if (!fresh.length) return;
+    // Range of each surface data's texture coordinates over every theme.
+    const lo = new Map(), hi = new Map();
+    for (const b of model.buckets) {
+      for (const a of b.app || []) {
+        if (!a) continue;
+        for (let t = 0; t < a.sd.length; t++) {
+          const sd = sds[a.sd[t]];
+          if (!sd?.bitmap || sd.texture) continue;
+          let l = lo.get(sd) ?? Infinity, h = hi.get(sd) ?? -Infinity;
+          for (let k = 0; k < 6; k += 2) {
+            const [u, v] = imageUV(sd, a.uv[t * 6 + k], a.uv[t * 6 + k + 1]);
+            l = Math.min(l, u, v);
+            h = Math.max(h, u, v);
+          }
+          lo.set(sd, l); hi.set(sd, h);
+        }
+      }
+    }
+    const size = Math.min(4096, this.renderer.capabilities.maxTextureSize);
+    const inAtlas = (sd) => lo.get(sd) >= -UV_SLACK && hi.get(sd) <= 1 + UV_SLACK
+      && Math.max(sd.bitmap.width, sd.bitmap.height) <= size / 4;
+    const atlased = fresh.filter(inAtlas);
+    const bitmaps = [...new Set(atlased.map((sd) => sd.bitmap))];
+    // A handful of photos isn't worth a page; draw calls only add up for many.
+    if (bitmaps.length >= 8) {
+      const { pages, tiles } = packAtlas(bitmaps, size);
+      model.atlasPages ||= [];
+      const first = model.atlasPages.length;
+      for (const c of pages) {
+        const t = this._texture(c, 'none');
+        t.onUpdate = () => { c.width = c.height = 1; }; // the page lives on the GPU now
+        model.atlasPages.push(t);
+      }
+      for (const sd of atlased) {
+        const tile = tiles.get(sd.bitmap);
+        sd.atlas = { ...tile, page: first + tile.page };
+        sd.texture = model.atlasPages[sd.atlas.page];
+      }
+      for (const b of bitmaps) b.close();
+    }
+    const own = new Map(); // bitmap|wrap → texture
+    for (const sd of fresh) {
+      if (sd.texture) continue;
+      const key = sd.wrap;
+      if (!own.has(sd.bitmap)) own.set(sd.bitmap, new Map());
+      const byWrap = own.get(sd.bitmap);
+      if (!byWrap.has(key)) byWrap.set(key, this._texture(sd.bitmap, sd.wrap));
+      sd.texture = byWrap.get(key);
+    }
+    for (const sd of fresh) delete sd.bitmap;
   }
 
   /**
@@ -215,12 +315,13 @@ export class Viewer {
         bucket.perm = null;
         continue;
       }
-      // Group triangles by surface data; -1 (no appearance) first, drawn with the class colour.
+      // Group triangles by material: -1 no appearance (class colour), -2 - p atlas page p, else the surface data.
       const T = a.sd.length;
       const order = [];
       const byKey = new Map();
       for (let t = 0; t < T; t++) {
-        const k = usable(a.sd[t]) ? a.sd[t] : -1;
+        const s = a.sd[t];
+        const k = !usable(s) ? -1 : sds[s].atlas ? -2 - sds[s].atlas.page : s;
         if (!byKey.has(k)) { byKey.set(k, []); order.push(k); }
         byKey.get(k).push(t);
       }
@@ -232,22 +333,26 @@ export class Viewer {
       let n = 0;
       for (const k of order) {
         const start = n;
-        const sd = k >= 0 ? sds[k] : null;
-        const img = sd?.texture?.image;
-        const w = sd?.pixelUV ? img.width : 1, h = sd?.pixelUV ? img.height : 1;
         for (const t of byKey.get(k)) {
           perm[n] = t;
+          const sd = k !== -1 ? sds[a.sd[t]] : null;
+          const tile = sd?.atlas;
           for (let j = 0; j < 3; j++) {
             const v = t * 3 + j;
             index[n * 3 + j] = v;
-            // Georeferenced textures carry pixel coordinates with rows going down the image.
-            uv[v * 2] = sd?.pixelUV ? a.uv[v * 2] / w : a.uv[v * 2];
-            uv[v * 2 + 1] = sd?.pixelUV ? 1 - a.uv[v * 2 + 1] / h : a.uv[v * 2 + 1];
+            if (!sd) continue;
+            let [x, y] = imageUV(sd, a.uv[v * 2], a.uv[v * 2 + 1]);
+            if (tile) {
+              x = tile.u0 + Math.min(Math.max(x, 0), 1) * tile.su;
+              y = tile.v0 + Math.min(Math.max(y, 0), 1) * tile.sv;
+            }
+            uv[v * 2] = x;
+            uv[v * 2 + 1] = y;
           }
           n++;
         }
         geom.addGroup(start * 3, (n - start) * 3, mats.length);
-        mats.push(k >= 0 ? this.surfaceMaterial(model, k, bucket.category) : catMat);
+        mats.push(k === -1 ? catMat : k < -1 ? this.atlasMaterial(model, -2 - k) : this.surfaceMaterial(model, k, bucket.category));
       }
       geom.setIndex(new THREE.BufferAttribute(index, 1));
       geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -355,6 +460,7 @@ export class Viewer {
       if (m.userData.model === model) { m.dispose(); this.materials.delete(key); }
     }
     for (const sd of model.appearance?.surfaceData || []) sd.texture?.dispose();
+    for (const t of model.atlasPages || []) t.dispose();
     model.edgeMaterial.dispose();
     this.models = this.models.filter((m) => m !== model);
     this.requestRender();
