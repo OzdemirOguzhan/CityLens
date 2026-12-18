@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FZK-Haus · Sunlight — CityLens</title>
+  <meta name="description" content="Where and when direct sunlight enters the rooms of the FZK-Haus, a CityGML LOD3 house in Karlsruhe." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+  <meta name="theme-color" content="#1c2128" />
+  <link rel="stylesheet" href="/src/solar/solar.css" />
+</head>
+<body>
+  <header class="top">
+    <h1 class="sr-only">FZK-Haus · Sunlight</h1>
+    <a class="brand" href="./" title="Open the CityLens viewer">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><defs><clipPath id="brand-lens"><circle cx="16" cy="16" r="13"/></clipPath></defs><circle cx="16" cy="16" r="13" fill="#232a33"/><g clip-path="url(#brand-lens)"><path d="M2 32V19L6.5 15 11 19V9H13.5V4.5H14.5V9H17V13H23V20H30V32Z" fill="#90a4b8"/><path d="M11 32V9H13.5V4.5H14.5V9H17V32Z" fill="#e07a5f"/></g><path d="M7 12.5A9.5 9.5 0 0 1 10.5 7.6" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.4" stroke-linecap="round"/><circle cx="16" cy="16" r="13.5" fill="none" stroke="#e07a5f" stroke-width="3"/></svg>
+      <span class="brand-name">CityLens</span>
+      <span class="brand-sub">Sunlight</span>
+    </a>
+    <div class="top-tools">
+      <span class="muted" id="env-label">Surroundings</span>
+      <div class="seg" id="env-chips" role="radiogroup" aria-labelledby="env-label"></div>
+      <button class="btn" id="methods-open" aria-haspopup="dialog">ⓘ Methods</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div class="view" id="view">
+      <div class="view-tools">
+        <div class="seg views" id="views" role="radiogroup" aria-label="View">
+          <button role="radio" data-view="outside">Outside</button>
+          <button role="radio" data-view="ground">Ground floor</button>
+          <button role="radio" data-view="attic">Attic</button>
+        </div>
+        <button class="tool pick" id="pick-point" aria-pressed="false" title="Click a surface to see when the sun reaches it">◎ Point</button>
+        <button class="tool" id="eye-exit" hidden title="Back to the floor view (Esc)"></button>
+      </div>
+      <div class="pick-note" id="pick-note" hidden>Click a floor, wall or piece of furniture · Esc to cancel</div>
+      <div class="view-corner">
+        <button class="tool icon" id="display-open" aria-expanded="false" aria-controls="display-menu" title="Display" aria-label="Display options">☰</button>
+        <div class="north" id="north" title="North" aria-hidden="true"><span>N</span></div>
+        <div class="menu" id="display-menu" hidden>
+          <label><input type="checkbox" id="chk-furniture" checked /> Furniture</label>
+          <label><input type="checkbox" id="chk-path" checked /> Sun path</label>
+          <label><input type="checkbox" id="chk-shafts" checked /> Light shafts</label>
+        </div>
+      </div>
+      <div class="night-note" id="night-note" hidden>Sun below the horizon</div>
+      <div class="tip" id="hours-tip" role="status" hidden></div>
+
+      <section class="map-box" aria-labelledby="map-label">
+        <div class="map-row">
+          <span class="muted" id="map-label">Floor map</span>
+          <div class="seg small-seg" id="map-seg" role="radiogroup" aria-labelledby="map-label">
+            <button role="radio" data-map="none">None</button>
+            <button role="radio" data-map="hours">Sun hours</button>
+            <button role="radio" data-map="daylight">Daylight</button>
+          </div>
+        </div>
+        <div class="map-body" id="hours-body" hidden>
+          <div class="progress" id="hours-progress" hidden><div class="progress-bar" id="hours-bar"></div><span class="small" id="hours-progress-text">Computing…</span></div>
+          <div class="map-row legend-row"><div class="legend-title small" id="hours-date"></div>
+            <div class="seg small-seg" id="hours-span" role="radiogroup" aria-label="Sun hours of">
+              <button role="radio" data-span="day">Day</button>
+              <button role="radio" data-span="year">Year</button>
+            </div></div>
+          <div class="legend-bar" id="hours-gradient"></div>
+          <div class="legend-ticks" id="hours-ticks" aria-hidden="true"></div>
+          <div class="legend-foot small"><span><span class="swatch" id="hours-zero"></span> No direct sun</span><button class="link" data-methods="m-hours">How it's computed</button></div>
+        </div>
+        <div class="map-body" id="daylight-body" hidden>
+          <div class="progress" id="daylight-progress" hidden><div class="progress-bar" id="daylight-bar"></div><span class="small" id="daylight-progress-text">Computing…</span></div>
+          <div class="legend-title small">Daylight factor (%), overcast sky · same at every time</div>
+          <ul class="df-legend" id="df-legend"></ul>
+          <div class="legend-foot small"><span class="muted">0.85 m above the floors</span><button class="link" data-methods="m-daylight">How it's computed</button></div>
+        </div>
+      </section>
+      <div class="loading" id="loading"><div class="spinner"></div><span id="loading-text">Loading FZK-Haus…</span></div>
+    </div>
+
+    <footer class="timebar">
+      <div class="timebar-row">
+        <div class="presets" role="group" aria-label="Date presets">
+          <button class="chip" data-date="12-21" title="Winter solstice">21 Dec</button>
+          <button class="chip" data-date="01-17" title="DIN 5034-1 reference day">17 Jan</button>
+          <button class="chip" data-date="03-21" title="Equinox">21 Mar</button>
+          <button class="chip" data-date="06-21" title="Summer solstice">21 Jun</button>
+        </div>
+        <input type="date" id="date" aria-label="Date" />
+        <dl class="tb-sun small" aria-label="Sun">
+          <div><dt>Azimuth</dt><dd id="azimuth">–</dd></div>
+          <div><dt>Altitude</dt><dd id="altitude">–</dd></div>
+          <div><dt>Solar time</dt><dd id="solar-time">–</dd></div>
+          <div><dt>Day</dt><dd id="day-length">–</dd></div>
+        </dl>
+        <span class="tb-clock"><span id="tb-time">--:--</span> <span class="muted small" id="tb-zone"></span></span>
+        <button class="play" id="play" title="Play the day (Space)" aria-label="Play the day">▶</button>
+        <select id="speed" aria-label="Playback speed">
+          <option value="30">1 s = 30 min</option>
+          <option value="60" selected>1 s = 1 h</option>
+          <option value="120">1 s = 2 h</option>
+        </select>
+      </div>
+      <div class="slider-wrap">
+        <input type="range" id="time" min="0" max="1435" step="5" value="600" aria-label="Time of day (← → 5 min, Shift 1 h)" />
+        <div class="ticks" id="ticks" aria-hidden="true"></div>
+      </div>
+    </footer>
+
+    <aside class="panel" aria-label="Results">
+      <div class="ptabs" role="tablist" aria-label="Panel">
+        <button role="tab" id="ptab-rooms" aria-controls="panel-rooms" aria-selected="true">Rooms</button>
+        <button role="tab" id="ptab-point" aria-controls="panel-point" aria-selected="false" tabindex="-1">Point</button>
+      </div>
+
+      <section class="pbody" role="tabpanel" id="panel-rooms" aria-labelledby="ptab-rooms">
+        <div id="rooms-list" class="stack">
+          <table class="rooms-table" id="rooms-table">
+            <caption class="sr-only">Rooms: sunlight standards, sun over the year, summer sun load and daylight</caption>
+            <thead><tr>
+              <th scope="col">Room</th>
+              <th scope="col">EN 17037</th>
+              <th scope="col">DIN</th>
+              <th scope="col" class="num" title="Hours of direct sun a year on the floor (mean), clear sky">Sun h</th>
+              <th scope="col" class="num" title="Peak solar gain on 21 July, clear sky, W per m² of floor">Jul W/m²</th>
+              <th scope="col" class="num" title="Mean daylight factor, overcast sky">DF %</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="small muted hint">Click a room, or its floor in the view, for its page.</p>
+          <details class="gain-settings">
+            <summary class="small">Glazing assumptions</summary>
+            <label class="small">g-value <input type="number" id="g-value" min="0.1" max="0.9" step="0.05" value="0.6" /></label>
+            <label class="small">Glass share of the opening <input type="number" id="glass-share" min="40" max="100" step="5" value="70" /> %</label>
+            <p class="small muted">The file's windows are whole openings without frames. Both values change the solar gain and the daylight factor.</p>
+          </details>
+        </div>
+        <div id="room-page" class="stack" hidden>
+          <div class="room-nav">
+            <button class="link back" id="room-back">← All rooms</button>
+            <button class="tool" id="room-eye" title="Stand in the room at eye level, looking at its largest window">Stand in the room</button>
+          </div>
+          <div class="card" id="room-card"></div>
+        </div>
+      </section>
+
+      <section class="pbody" role="tabpanel" id="panel-point" aria-labelledby="ptab-point" hidden>
+        <div class="stack" id="point-empty">
+          <p class="small">See when the sun reaches one spot: a floor, a wall or a piece of furniture. Turn on <b>◎ Point</b> above the view, then click the spot.</p>
+        </div>
+        <div class="point-card" id="point-card" hidden>
+          <div class="pc-head">
+            <h2 id="pc-title">Sun at this point</h2>
+            <button class="link" id="pc-close">Clear</button>
+          </div>
+          <div class="small muted" id="pc-where"></div>
+          <div class="tabs" role="tablist" aria-label="Diagram">
+            <button role="tab" id="tab-sky" aria-controls="pc-sky" aria-selected="true">Sky</button>
+            <button role="tab" id="tab-year" aria-controls="pc-year" aria-selected="false" tabindex="-1">Year</button>
+          </div>
+          <div class="pc-busy small muted" id="pc-busy" hidden>Computing…</div>
+          <div role="tabpanel" id="pc-sky" aria-labelledby="tab-sky">
+            <svg id="pc-svg" viewBox="-128 -128 256 256" role="img" aria-label="Sky seen from the point, with the sun's paths"></svg>
+            <ul class="pc-legend small">
+              <li><span class="key key-open"></span>Sky seen from the point</li>
+              <li><span class="key key-line"></span>Sun reaches the point</li>
+              <li><span class="key key-line blocked"></span>Sun hidden by the building</li>
+              <li><span class="key key-line today"></span>Selected day</li>
+            </ul>
+            <p class="small muted pc-note">Sun paths on the 21st of each month; hour lines in true solar time (12 = sun due south). Centre = overhead, edge = horizon.</p>
+          </div>
+          <div role="tabpanel" id="pc-year" aria-labelledby="tab-year" hidden>
+            <div class="carpet">
+              <div class="carpet-y small" aria-hidden="true"></div>
+              <div class="carpet-plot" id="pc-plot">
+                <canvas id="pc-canvas"></canvas>
+                <div class="cross cross-x" id="pc-cross-x"></div>
+                <div class="cross cross-y" id="pc-cross-y"></div>
+              </div>
+              <div></div>
+              <div class="carpet-x small" aria-hidden="true"></div>
+            </div>
+            <ul class="pc-legend small">
+              <li><span class="key key-sun"></span>Direct sun on the point</li>
+              <li><span class="key key-shade"></span>Sun up, hidden by the building</li>
+              <li><span class="key key-night"></span>Night</li>
+            </ul>
+            <p class="small muted pc-note">Local clock time (summer time included), every 5 minutes of every day. Click to go to that moment.</p>
+          </div>
+          <p class="small pc-summary" id="pc-summary"></p>
+          <div class="tip pc-tip" id="pc-tip" role="status" hidden></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <dialog class="methods" id="methods" aria-labelledby="methods-title">
+    <div class="methods-head">
+      <h2 id="methods-title">Methods and limits</h2>
+      <button class="link" id="methods-close" aria-label="Close">✕</button>
+    </div>
+    <div class="methods-body">
+      <section id="m-about">
+        <h3>The house</h3>
+        <p>The FZK-Haus, a CityGML 3.0 LOD3 sample with rooms and furniture, placed from its CRS at KIT Campus North,
+          Karlsruhe (<span id="place">ETRS89 / UTM 32N</span>). Times are local clock time in Europe/Berlin, summer time included; the sun
+          position follows the NOAA solar equations. <a href="./">Open the CityLens viewer</a></p>
+      </section>
+      <section id="m-env">
+        <h3>Surroundings</h3>
+        <p id="env-note"></p>
+        <p>The street is invented, not a real place. The sky and the hills on the horizon only set the look: no
+          calculation sees them, and the sun counts from 0° altitude.</p>
+      </section>
+      <section id="m-hours">
+        <h3>Sun hours on the floors and walls</h3>
+        <p id="hours-note">Turn the sun-hours map on to compute it.</p>
+        <p>On a room's page, the share of the possible sun is the hours of sun on the floor out of the hours the sun is
+          above the horizon in that year, clear sky.</p>
+      </section>
+      <section id="m-shafts">
+        <h3>Light shafts</h3>
+        <p>In the floor views a faint light shaft runs from every window that faces the sun, along the sun's rays: its
+          cross-section is the part of the opening the sun can shine straight through past the reveals, it stops at
+          the first floor, wall or piece of furniture, and it fades where the eaves or the neighbours keep the sun off
+          the glass. Windows are taken as rectangles. It is a drawing, not a calculation.</p>
+      </section>
+      <section id="m-standards">
+        <h3>Sunlight standards</h3>
+        <p id="rules">Computing…</p>
+      </section>
+      <section id="m-gain">
+        <h3>Solar gain</h3>
+        <p>Heat let in by the windows under a cloudless sky (ASHRAE clear-sky model): an upper bound, clouds are not
+          included. Direct sun on each pane from a grid of points on the glass, so reveals and eaves shade it; diffuse
+          sky from the window's sky view; ground reflectance 0.2. The g-value and the glass share are set under
+          <i>Glazing assumptions</i>. A month is the 21st × the days in the month.</p>
+      </section>
+      <section id="m-daylight">
+        <h3>Daylight</h3>
+        <p id="daylight-note">Turn the daylight map on, or open a room, to compute it.</p>
+        <p>VSC (vertical sky component): the sky seen by the window centre, 39.6 % with nothing in front.</p>
+      </section>
+      <section id="m-limits">
+        <h3>Limits</h3>
+        <p>One house; the standards' rules come from secondary sources and are informative only. Clear sky for the
+          gain, overcast sky for daylight, no weather data. No blinds, curtains or frames. Furniture is ignored in
+          the maps, standards, gain and daylight, though it casts shadows in the view. Trees are evergreen.</p>
+      </section>
+    </div>
+  </dialog>
+
+  <script type="module" src="/src/solar/main.js"></script>
+</body>
+</html>

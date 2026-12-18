@@ -95,9 +95,6 @@ body.hide-left .panel.left, body.hide-right .panel.right { display: none; }
 }
 .count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .panel section[hidden] { display: none; }
-.panel h2.with-tools { display: flex; align-items: center; }
-.h-tools { margin-left: auto; display: flex; gap: 2px; }
-.h-tools .icon { font-size: 11px; padding: 0 4px; }
 
 /* foldable filter sections */
 .fold-head { display: flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; border-radius: 4px; }
@@ -217,6 +214,18 @@ body.hide-left .panel.left, body.hide-right .panel.right { display: none; }
 .sample-tile:hover { border-color: var(--accent); background: #2a323c; }
 .tile-title { font-weight: 600; }
 .tile-meta { font-size: 11px; color: var(--muted); }
+/* Link to the sunlight page (solar.html) under the sample tiles. */
+.demo-tile {
+  display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 12px;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  text-align: left; text-decoration: none;
+}
+.demo-tile > span:first-of-type { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.demo-tile svg { flex: none; fill: none; stroke: #f5b942; stroke-width: 1.8; stroke-linecap: round; }
+.demo-tile svg circle { fill: rgba(245, 185, 66, .18); }
+.demo-go { color: var(--muted); font-size: 16px; }
+.demo-tile:hover { border-color: var(--accent); background: #2a323c; }
+.demo-tile:hover .demo-go { color: var(--accent); }
 .empty-card .hint { margin-top: 18px; font-size: 11px; color: var(--muted); }
 .empty-card .made-by { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .empty-card .made-by a { color: var(--accent); text-decoration: none; }

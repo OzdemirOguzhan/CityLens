@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
 
 // Public address of the deployed site (e.g. https://<user>.github.io/<repo>/). Social previews need absolute
 // og:url / og:image URLs, so they are only emitted when this is set: SITE_URL=https://… npm run build
@@ -15,9 +16,19 @@ export default defineConfig({
   // Relative asset URLs, so the built site works from any folder or sub-path
   // (e.g. https://<user>.github.io/<repo>/) without knowing the path at build time.
   base: './',
+  // Two pages: the viewer and the sunlight page.
+  build: {
+    rolldownOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        solar: fileURLToPath(new URL('./solar.html', import.meta.url)),
+      },
+    },
+  },
   plugins: [{
     name: 'social-meta',
-    transformIndexHtml: () => (siteUrl ? [
+    // The viewer's page only: the tags name the site's address and its preview image.
+    transformIndexHtml: (html, ctx) => (siteUrl && !ctx.path.endsWith('solar.html') ? [
       ['meta', { property: 'og:url', content: siteUrl }],
       ['meta', { property: 'og:image', content: `${siteUrl}og-image.png` }],
       ['meta', { property: 'og:image:width', content: '1200' }],

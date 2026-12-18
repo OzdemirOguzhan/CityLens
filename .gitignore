@@ -4,3 +4,7 @@ dist
 GMLs/
 # local Claude Code settings
 .claude/
+# demo videos and their cover image, kept out of the repo
+videos/
+# working notes and plans, kept out of the repo
+notes/

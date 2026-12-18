@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "earcut": "^3.2.4",
-    "three": "^0.186.1"
+    "three": "^0.186.1",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
     "vite": "^8.3.5"

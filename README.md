@@ -1,8 +1,7 @@
 # <img src="public/favicon.svg" alt="" width="32" height="32" align="top" /> CityLens — CityGML Viewer
 
-CityLens is a browser-based 3D viewer for CityGML 1.0 / 2.0 / 3.0 files (LOD 0–4), built with Vite + Three.js.
-Files are read locally in the browser and never uploaded. The public site counts page views with Cloudflare Web
-Analytics (no cookies, no personal data); it never sees the files you open.
+A browser-based 3D viewer for CityGML 1.0 / 2.0 / 3.0 files (LOD 0–4), built with Vite + Three.js. Files are read in
+the browser and never uploaded; the public site only counts page views (Cloudflare Web Analytics, no cookies).
 
 **Try it online: [ozdemiroguzhan.github.io/CityLens](https://ozdemiroguzhan.github.io/CityLens/)**. Pick a sample on
 the start screen, or drop in your own `.gml` file.
@@ -11,67 +10,53 @@ the start screen, or drop in your own `.gml` file.
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # static site in dist/
+npm run dev                  # http://localhost:5173
+npm run build                # static site in dist/
+node --test test/*.test.mjs  # unit tests
 ```
 
 ## Features
-- Open files via **Open…**, drag & drop, the sample tiles on the start screen, or **Samples…** (any `.gml` in
-  `samples/`; see `samples/SOURCES.md`). `?sample=<file name>` opens a bundled sample directly, e.g.
-  `?sample=OGC-v3_FZK-Haus_LOD3_interior.gml`. Local test files in `GMLs/` are also listed during `npm run dev`,
-  but are never part of the build
-- Semantic colouring (Roof / Wall / Floor / Ceiling / Door / Window / Room …), xlink-referenced geometry is drawn once
-- **Textures and materials** from the file's appearance (`ParameterizedTexture` with texture coordinates or
-  `TexCoordGen`, `GeoreferencedTexture`, `X3DMaterial`), with a picker when the file has several themes. Open the
-  texture images together with the GML, or drop the whole folder; images opened later fill in the missing ones.
-  **Textures** (`T`) switches back to the semantic colours
-- Files in a **geographic CRS** (latitude / longitude, e.g. Japan's PLATEAU in EPSG:6697) are drawn in metres around a
-  shared reference point, so neighbouring tiles line up; picked points show latitude / longitude
-- Toggle by **LOD** (buttons over the top left of the view) and by **class** (Alt+click = show only that one)
-- Object tree with search (id, name, attribute values)
-- File overview (version, CRS, counts, LODs, extent, classes) while nothing is selected
-- Click to pick: properties, generic attributes, ADE data (values grouped per data type, e.g. a flood risk block), group relations, polygon id, area and point in the source CRS
-- **Storey filter** (CityGML 3.0 `Storey` objects): a lift-style picker under the view cube shows one floor at a time, ordered by `sortKey` or height. Each
-  file is clipped to its own storey's height band; picking a storey hides ceilings, and "All" restores them
-- **View cube**: click a face for that side, an edge for the 45° view between two sides, a corner for the
-  isometric view (faces are named by compass direction: CityGML Y is north)
-- Horizontal **section** plane for interiors (LOD4), **X-ray**, edges, PNG screenshot
-- **Side by side** layout for files that are far apart or in different CRSs
+- **Open** files with *Open…*, drag & drop or the bundled samples (`?sample=<file name>` opens one directly).
+- **Semantic colours** (roof, wall, floor, door, window …), or the file's own **textures and materials**, with a
+  picker when it has several appearance themes.
+- **Geographic CRSs** (latitude / longitude, e.g. PLATEAU) are drawn in metres, so neighbouring tiles line up.
+- **Filters** by LOD, class and storey (CityGML 3.0 `Storey`); an object tree with search.
+- **Picking:** properties, generic attributes, ADE data, relations, area and the point in the source CRS.
+- **View cube**, horizontal **section** plane, X-ray, edges, PNG screenshot and a side-by-side layout for files far
+  apart.
 
-Shortcuts: `F` zoom to selection · `Esc` clear · `Home` fit · `X` X-ray · `E` edges · `T` textures · `PageUp`/`PageDown` storey up/down
+Shortcuts: `F` zoom to selection · `Esc` clear · `Home` fit · `X` X-ray · `E` edges · `T` textures ·
+`PageUp`/`PageDown` storey
+
+## Sunlight page (demo)
+`solar.html` shows how sun and daylight reach the rooms of the FZK-Haus: sun patches, hours of direct sun over a day
+or a year, EN 17037 and DIN 5034-1 checks, solar gain and the daylight factor. Open it from the viewer's start screen
+(*Sunlight in the FZK-Haus*) or at <http://localhost:5173/solar.html>. Its *Methods* window explains the calculations and their limits.
 
 ## Publishing
-- **GitHub Pages**: `.github/workflows/deploy.yml` builds and publishes the site on every push to `main` (or by hand
-  from the Actions tab). One-time setup: push the repository to GitHub, then set Settings → Pages → Build and
-  deployment → Source to **GitHub Actions**. The workflow passes the Pages address as `SITE_URL` (see below).
-- Node `^20.19.0 || >=22.12.0` (what Vite 8 needs); the workflow uses Node 22.
-- The build uses relative paths, so `dist/` works from any folder or sub-path (e.g. GitHub Pages).
-- Social previews need absolute URLs: build with the site's address to add `og:url` / `og:image`, e.g.
-  `SITE_URL=https://<user>.github.io/<repo>/ npm run build`. Without it those two tags are simply left out.
-- `npm run capture` (with `npm run dev` running) re-renders `docs/screenshot.png`, `public/og-image.png` and the
-  PNG icons with a local headless Chrome or Edge (`CHROME=/path/to/browser` to pick one). The social card's layout
-  is `scripts/social-card.html`; the icons come from `public/favicon.svg`.
-- **Visitor counts** (optional): add the site in Cloudflare → Web Analytics (manual JS snippet setup), then save the
-  token from the snippet as the repository variable `CF_BEACON_TOKEN` (Settings → Secrets and variables → Actions →
-  Variables) and re-run the deploy. Only builds with the variable include the beacon; `npm run dev` never does.
-- On GitHub, `public/og-image.png` can also be uploaded as the repository's social preview (Settings → General).
+- Every push to `main` builds the site and publishes it on GitHub Pages (`.github/workflows/deploy.yml`; Settings →
+  Pages → Source: *GitHub Actions*). Node `^20.19.0 || >=22.12.0`.
+- The build uses relative paths, so `dist/` works from any folder.
+- `SITE_URL=https://…/ npm run build` adds the absolute `og:url` / `og:image` tags for social previews.
+- Optional visitor counts: set the repository variable `CF_BEACON_TOKEN` to a Cloudflare Web Analytics token (no
+  cookies, no personal data). Builds without it, and `npm run dev`, send nothing.
+- `npm run capture` (with `npm run dev` running) re-renders `docs/screenshot.png`, the social card and the icons.
 
 ## Code
-- `src/parser.js` – DOM-based CityGML parser + earcut triangulation into LOD/class buckets
-- `src/appearance.js` – appearance themes: textures, materials and texture coordinates per polygon
-- `src/atlas.js` – packs the many small facade photos of city models onto a few texture pages
-- `src/geographic.js` – latitude / longitude to local metres for geographic CRSs
-- `src/viewer.js` – Three.js scene, materials, picking, highlighting, clipping
-- `src/main.js` – UI: panels, tree, properties, loading
-- `src/colors.js` – semantic colour scheme
-- `src/navcube.js` – CSS 3D view cube that follows the camera
-- `src/icons.js` – inline SVG icon set
+| Path | What it does |
+|---|---|
+| `src/parser.js` | CityGML parser and triangulation into LOD / class buckets |
+| `src/appearance.js`, `src/atlas.js` | Textures, materials, texture coordinates; texture atlas pages |
+| `src/geographic.js` | Latitude / longitude to local metres |
+| `src/viewer.js` | Three.js scene, picking, highlighting, clipping |
+| `src/main.js`, `src/styles.css` | User interface |
+| `src/colors.js`, `src/navcube.js`, `src/icons.js`, `src/markdown.js` | Colours, view cube, icons, the sample-sources page |
+| `src/sun.js`, `src/geo.js`, `src/solar/`, `solar.html` | The sunlight page |
+| `scripts/` | Screenshot, social card and icon capture (`npm run capture`) |
 
-## Feedback & contact
-Found a file that doesn't render right, or missing a feature? [Open an issue](https://github.com/OzdemirOguzhan/CityLens/issues/new/choose)
-using the bug report or feature request form. The speech-bubble button in the app's toolbar and the link on the start
-screen lead there too. Pull requests are welcome.
+## Feedback and license
+Bugs and ideas: [open an issue](https://github.com/OzdemirOguzhan/CityLens/issues/new/choose) (also linked in the app).
+Pull requests are welcome.
 
-## License
-The code is MIT licensed, see [LICENSE](LICENSE). The sample files in `samples/` are third-party data under their own
-terms (Apache-2.0, or no licence stated by the source); sources and details are in [samples/SOURCES.md](samples/SOURCES.md).
+The code is MIT licensed ([LICENSE](LICENSE)). The files in `samples/` are third-party data under their own terms;
+see [samples/SOURCES.md](samples/SOURCES.md).
