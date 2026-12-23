@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CityLens — CityGML Viewer</title>
-  <meta name="description" content="CityLens: a browser-based 3D viewer for CityGML 1.0 / 2.0 / 3.0 files, LOD 0–4." />
+  <title>CityGML Viewer Online: Open .gml Files in 3D — CityLens</title>
+  <meta name="description" content="Free online CityGML viewer. Open CityGML 1.0, 2.0 and 3.0 .gml files (LOD 0–4) in 3D in your browser, with textures and attributes. No install, no upload." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <meta name="theme-color" content="#1c2128" />
-  <!-- Social previews. og:url / og:image need absolute URLs, so vite.config.js adds them when SITE_URL is set. -->
+  <!-- Social previews. vite.config.js adds the tags that need absolute URLs (canonical, og:url, og:image) when SITE_URL is set. -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="CityLens" />
   <meta property="og:title" content="CityLens — CityGML Viewer" />
@@ -95,7 +95,7 @@
             <span class="demo-go" aria-hidden="true">→</span>
           </a>
           <p class="hint">Left-drag: orbit · Right-drag: pan · Wheel: zoom · Click: select · Double-click: zoom to object</p>
-          <p class="made-by">Made by Oğuzhan Özdemir · <a href="https://github.com/OzdemirOguzhan/CityLens/issues/new/choose" target="_blank" rel="noopener">Report a bug or suggest a feature</a></p>
+          <p class="made-by">Made by Oğuzhan Özdemir · <a href="guide.html">Guide</a> · <a href="https://github.com/OzdemirOguzhan/CityLens/issues/new/choose" target="_blank" rel="noopener">Report a bug or suggest a feature</a></p>
         </div>
       </div>
       <div class="view-bar view-lods" id="lod-list" role="group" aria-label="Levels of detail"></div>

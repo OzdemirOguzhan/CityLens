@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How to Open and View a CityGML (.gml) File — CityLens</title>
+  <meta name="description" content="Open a CityGML .gml file in 3D without installing anything: supported versions and LODs, textures, missing images, coordinate systems and sample files to try." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <meta name="theme-color" content="#1c2128" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="CityLens" />
+  <meta property="og:title" content="How to open and view a CityGML (.gml) file" />
+  <meta property="og:description" content="View CityGML files in 3D in your browser: versions, LODs, textures, coordinate systems and samples to try." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="stylesheet" href="/src/guide.css" />
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="/favicon.svg" alt="" width="22" height="22" /> CityLens</a>
+    <a class="open" href="./">Open the viewer</a>
+  </header>
+  <main>
+    <h1>How to open and view a CityGML file</h1>
+    <p class="lead">CityGML is an open OGC standard for 3D city models: buildings, roads, bridges, terrain and more, stored
+      as XML, usually in a <code>.gml</code> file. CityLens draws these files in 3D in your browser. There is nothing to
+      install, it is free, and the file is read on your own computer and never uploaded.</p>
+
+    <ol>
+      <li>Open the <a href="./">CityLens viewer</a>.</li>
+      <li>Drop your <code>.gml</code> or <code>.xml</code> file on the page, or choose <b>Open files</b>.</li>
+      <li>Click an object to read its attributes. Drag to orbit, right-drag to pan, use the wheel to zoom.</li>
+    </ol>
+
+    <figure>
+      <img src="/docs/screenshot.png" width="1600" height="900" alt="The FZK-Haus CityGML model cut open by a section plane in CityLens, with the object tree on the left and the file overview on the right" />
+      <figcaption>The FZK-Haus sample, cut open with the section plane.</figcaption>
+    </figure>
+
+    <h2>What the viewer supports</h2>
+    <ul>
+      <li>CityGML 1.0, 2.0 and 3.0, in levels of detail LOD 0 to LOD 4.</li>
+      <li>Colours by surface type (roof, wall, floor, door, window), or the file's own textures and materials.</li>
+      <li>Filters by LOD, class and storey, and an object tree with search.</li>
+      <li>Object properties, generic attributes, ADE data and relations.</li>
+      <li>A horizontal section plane, X-ray view and PNG screenshots.</li>
+    </ul>
+
+    <h2>Sample CityGML files to try</h2>
+    <ul>
+      <li><a href="./?sample=OGC-v3_FZK-Haus_LOD3_interior.gml">FZK-Haus</a>: CityGML 3.0, LOD3, with rooms and furniture</li>
+      <li><a href="./?sample=OGC-v3_Opera-Lyon_LOD2.gml">Opéra de Lyon</a>: CityGML 3.0, LOD2, a real building</li>
+      <li><a href="./?sample=OGC-v2_Building_LOD4.gml">Building interior</a>: CityGML 2.0, LOD4</li>
+      <li><a href="./?sample=3DCityDB_Potsdam_LOD1.gml">Potsdam</a>: CityGML 1.0, 97 buildings in LOD1</li>
+    </ul>
+    <p>The FZK-Haus also has its own <a href="solar.html">sunlight and daylight page</a>, which shows when the sun reaches each room.</p>
+
+    <h2>Common questions</h2>
+    <h3>Why are the textures missing?</h3>
+    <p>CityGML keeps textures in separate image files. Open the images together with the <code>.gml</code> file, or drop
+      the whole folder on the page.</p>
+    <h3>Can I open several files at once?</h3>
+    <p>Yes. Files are placed at their real coordinates, so neighbouring tiles line up. If they are far apart, turn on
+      <b>Side by side</b>.</p>
+    <h3>Does it work with latitude and longitude coordinates?</h3>
+    <p>Yes. Files in a geographic coordinate system, such as Japan's PLATEAU models, are converted to metres for display.</p>
+    <h3>Can it open CityJSON or any other GML file?</h3>
+    <p>No. CityLens reads CityGML only. CityJSON is a different encoding, and a <code>.gml</code> file can also hold plain
+      GML map data or a graph, which are not city models.</p>
+    <h3>Is my file uploaded?</h3>
+    <p>No. The file stays on your computer. The site only counts page views, without cookies.</p>
+  </main>
+  <footer>Made by Oğuzhan Özdemir · <a href="https://github.com/OzdemirOguzhan/CityLens">Source code on GitHub</a></footer>
+</body>
+</html>

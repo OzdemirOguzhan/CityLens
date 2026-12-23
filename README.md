@@ -37,7 +37,8 @@ or a year, EN 17037 and DIN 5034-1 checks, solar gain and the daylight factor. O
 - Every push to `main` builds the site and publishes it on GitHub Pages (`.github/workflows/deploy.yml`; Settings →
   Pages → Source: *GitHub Actions*). Node `^20.19.0 || >=22.12.0`.
 - The build uses relative paths, so `dist/` works from any folder.
-- `SITE_URL=https://…/ npm run build` adds the absolute `og:url` / `og:image` tags for social previews.
+- `SITE_URL=https://…/ npm run build` adds what needs an absolute address: canonical links, the
+  social preview tags, the schema.org data and `sitemap.xml`.
 - Optional visitor counts: set the repository variable `CF_BEACON_TOKEN` to a Cloudflare Web Analytics token (no
   cookies, no personal data). Builds without it, and `npm run dev`, send nothing.
 - `npm run capture` (with `npm run dev` running) re-renders `docs/screenshot.png`, the social card and the icons.
@@ -52,6 +53,7 @@ or a year, EN 17037 and DIN 5034-1 checks, solar gain and the daylight factor. O
 | `src/main.js`, `src/styles.css` | User interface |
 | `src/colors.js`, `src/navcube.js`, `src/icons.js`, `src/markdown.js` | Colours, view cube, icons, the sample-sources page |
 | `src/sun.js`, `src/geo.js`, `src/solar/`, `solar.html` | The sunlight page |
+| `guide.html`, `src/guide.css` | The guide: how to open a CityGML file |
 | `scripts/` | Screenshot, social card and icon capture (`npm run capture`) |
 
 ## Feedback and license
