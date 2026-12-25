@@ -4,6 +4,7 @@ import { styleFor, LOD_LABELS } from './colors.js';
 import { renderMarkdown } from './markdown.js';
 import { icon, fillIcons } from './icons.js';
 import { createNavCube } from './navcube.js';
+import { basemapLocator, planBasemap, loadTiles } from './basemap.js';
 import sourcesMd from '/samples/SOURCES.md?raw';
 import apacheLicenseUrl from '/samples/LICENSE-Apache-2.0.txt?url';
 
@@ -43,6 +44,7 @@ const state = {
   textures: true, // show appearance textures and materials
   theme: null, // chosen appearance theme name (files without it show their first theme)
   assets: { byPath: new Map(), byName: new Map() }, // image files opened alongside GML files (lower-case keys)
+  basemap: false, // the user wants the map; it shows when the files can be placed on it
   geoFrame: null, // shared local metric frame of files in a geographic CRS (lat / lon), so their tiles line up
 };
 let modelSeq = 0;
@@ -321,6 +323,7 @@ function removeModel(model) {
   refreshVisibility();
   refreshAll();
   if (state.models.length) relayout();
+  else refreshBasemap();
   updateClipRange();
 }
 
@@ -626,6 +629,9 @@ function renderStatus() {
       state.selection && h('button', {
         class: 'sel-chip', title: 'Show properties', onclick: () => setPanel('right', true),
       }, objLabel(state.selection.model.objects[state.selection.obj]))),
+    basemapJob && h('span', { class: 'map-credit' },
+      basemapJob.failed && 'Some of the map could not be loaded · ',
+      h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, MAP_CREDIT)),
   ].filter(Boolean));
 }
 
@@ -667,10 +673,49 @@ function relayout(view = 'keep') {
   if (state.selection) highlightSelection(false);
   const box = viewer.visibleBox();
   viewer.updateGrid(box);
+  refreshBasemap(box);
   viewer.fitTo(box, view);
   $('chk-side').checked = state.sideBySide;
   renderStatus();
   updateClipRange();
+}
+
+// ---------------------------------------------------------------- map under the model
+
+const MAP_TITLE = $('map-toggle').title;
+const MAP_CREDIT = '© OpenStreetMap contributors';
+let basemapJob = null; // { key, cancel, failed }
+
+/** Shows, moves or removes the map to match the switch and the loaded files. Nothing is requested while it is off. */
+function refreshBasemap(box = viewer.visibleBox()) {
+  const locator = state.sideBySide ? { reason: 'Turn off Side by side to see the map' } : basemapLocator(state.models);
+  const on = state.basemap && !locator.reason;
+  $('chk-map').disabled = !!locator.reason;
+  $('chk-map').checked = on;
+  $('map-toggle').title = locator.reason ? `Map not available: ${locator.reason}` : MAP_TITLE;
+  if (!on) {
+    basemapJob?.cancel();
+    basemapJob = null;
+    viewer.clearBasemap();
+    return;
+  }
+  const x = (box.min.x + box.max.x) / 2, y = (box.min.y + box.max.y) / 2, z = box.min.z - 0.02;
+  const area = { x: x + state.origin[0], y: y + state.origin[1], width: box.max.x - box.min.x, depth: box.max.y - box.min.y };
+  const key = JSON.stringify([locator.key, area, z]);
+  if (basemapJob?.key === key) return;
+  basemapJob?.cancel();
+  const plan = planBasemap(locator.toLatLon, area);
+  const job = { key, failed: false };
+  basemapJob = job;
+  const { canvas, cancel } = loadTiles(plan, {
+    onTile: () => viewer.updateBasemap(),
+    onDone: (failed) => {
+      job.failed = failed > 0;
+      if (job.failed) renderStatus();
+    },
+  });
+  job.cancel = cancel;
+  viewer.setBasemap(plan, canvas, x, y, z);
 }
 
 // ---------------------------------------------------------------- panel toggles
@@ -1193,11 +1238,12 @@ $('storey-all').onclick = () => setStorey(null);
 $('storey-up').onclick = () => stepStorey(1);
 $('storey-down').onclick = () => stepStorey(-1);
 $('chk-side').onchange =(e) => { state.sideBySide = e.target.checked; relayout(); };
+$('chk-map').onchange = (e) => { state.basemap = e.target.checked; refreshBasemap(); renderStatus(); };
 $('chk-clip').onchange = applyClip;
 $('clip-range').oninput = applyClip;
 $('search').addEventListener('input', () => renderTree());
 $('btn-shot').onclick = () => {
-  const a = h('a', { href: viewer.screenshot(), download: 'citylens-view.png' });
+  const a = h('a', { href: viewer.screenshot(basemapJob && MAP_CREDIT), download: 'citylens-view.png' });
   a.click();
 };
 

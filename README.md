@@ -1,7 +1,8 @@
 # <img src="public/favicon.svg" alt="" width="32" height="32" align="top" /> CityLens — CityGML Viewer
 
 A browser-based 3D viewer for CityGML 1.0 / 2.0 / 3.0 files (LOD 0–4), built with Vite + Three.js. Files are read in
-the browser and never uploaded; the public site only counts page views (Cloudflare Web Analytics, no cookies).
+the browser and never uploaded; the public site only counts page views (Cloudflare Web Analytics, no cookies). The
+optional map loads its images from openstreetmap.org (see *Map* below).
 
 **Try it online: [ozdemiroguzhan.github.io/CityLens](https://ozdemiroguzhan.github.io/CityLens/)**. Pick a sample on
 the start screen, or drop in your own `.gml` file.
@@ -21,6 +22,9 @@ node --test test/*.test.mjs  # unit tests
   picker when it has several appearance themes.
 - **Geographic CRSs** (latitude / longitude, e.g. PLATEAU) are drawn in metres, so neighbouring tiles line up.
 - **Filters** by LOD, class and storey (CityGML 3.0 `Storey`); an object tree with search.
+- **Map:** OpenStreetMap under the model, off by default. While it is on, openstreetmap.org sees your IP address and
+  the area shown, but not the file. It needs a CRS that can be placed to about a metre: ETRS89 / WGS 84 UTM, TUREF,
+  RGF93 or latitude / longitude; not DHDN Gauss-Krüger or Soldner Berlin. The map is flat, without terrain.
 - **Picking:** properties, generic attributes, ADE data, relations, area and the point in the source CRS.
 - **View cube**, horizontal **section** plane, X-ray, edges, PNG screenshot and a side-by-side layout for files far
   apart.
@@ -49,6 +53,7 @@ or a year, EN 17037 and DIN 5034-1 checks, solar gain and the daylight factor. O
 | `src/parser.js` | CityGML parser and triangulation into LOD / class buckets |
 | `src/appearance.js`, `src/atlas.js` | Textures, materials, texture coordinates; texture atlas pages |
 | `src/geographic.js` | Latitude / longitude to local metres |
+| `src/basemap.js` | OpenStreetMap tiles under the model |
 | `src/viewer.js` | Three.js scene, picking, highlighting, clipping |
 | `src/main.js`, `src/styles.css` | User interface |
 | `src/colors.js`, `src/navcube.js`, `src/icons.js`, `src/markdown.js` | Colours, view cube, icons, the sample-sources page |

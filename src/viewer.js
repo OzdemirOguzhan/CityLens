@@ -107,7 +107,7 @@ export class Viewer {
   updateFog() {
     const d = this.camera.position.distanceTo(this.controls.target);
     this.scene.fog.near = d;
-    this.scene.fog.far = d + this.gridHalf;
+    this.scene.fog.far = d + (this.basemap?.half ?? this.gridHalf);
   }
 
   resize() {
@@ -566,7 +566,48 @@ export class Viewer {
     this.gridHalf = (divisions * step) / 2;
     const c = box.getCenter(new THREE.Vector3());
     this.grid.position.set(c.x, c.y, box.min.z - 0.02);
+    this.grid.visible = !this.basemap;
     this.scene.add(this.grid);
+    this.requestRender();
+  }
+
+  /** Puts a map patch (see planBasemap) on the ground in place of the grid, centred on x, y at height z. */
+  setBasemap({ half, positions, uvs, indices }, canvas, x, y, z) {
+    this.clearBasemap();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    // Drawn first and without depth, so floors lying on the ground never flicker against it. One-sided: the model can
+    // still be looked at from below.
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, depthWrite: false }));
+    mesh.renderOrder = -1;
+    mesh.position.set(x, y, z);
+    this.scene.add(mesh);
+    this.basemap = { mesh, half };
+    this.grid.visible = false;
+    this.requestRender();
+  }
+
+  /** Call after drawing on the map's canvas. */
+  updateBasemap() {
+    if (!this.basemap) return;
+    this.basemap.mesh.material.map.needsUpdate = true;
+    this.requestRender();
+  }
+
+  clearBasemap() {
+    if (!this.basemap) return;
+    const { mesh } = this.basemap;
+    this.scene.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.material.map.dispose();
+    mesh.material.dispose();
+    this.basemap = null;
+    this.grid.visible = true;
     this.requestRender();
   }
 
@@ -698,8 +739,24 @@ export class Viewer {
     return box.translate(model.group.position);
   }
 
-  screenshot() {
+  /** PNG data URL of the view; `credit` is written in the corner (the map's licence asks for it). */
+  screenshot(credit = null) {
     this.renderer.render(this.scene, this.camera);
-    return this.renderer.domElement.toDataURL('image/png');
+    const view = this.renderer.domElement;
+    if (!credit) return view.toDataURL('image/png');
+    const c = document.createElement('canvas');
+    c.width = view.width;
+    c.height = view.height;
+    const g = c.getContext('2d');
+    g.drawImage(view, 0, 0);
+    const px = this.renderer.getPixelRatio();
+    g.font = `${12 * px}px system-ui, sans-serif`;
+    const w = g.measureText(credit).width + 12 * px, h = 20 * px;
+    g.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    g.fillRect(c.width - w, c.height - h, w, h);
+    g.fillStyle = '#222';
+    g.textBaseline = 'middle';
+    g.fillText(credit, c.width - w + 6 * px, c.height - h / 2);
+    return c.toDataURL('image/png');
   }
 }

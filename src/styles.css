@@ -73,6 +73,7 @@ select.btn { padding-right: 6px; }
 .toggle { display: flex; align-items: center; gap: 4px; cursor: pointer; padding: 0 4px; user-select: none; }
 .toggle[hidden] { display: none; }
 .toggle input { accent-color: var(--accent); }
+.toggle:has(input:disabled) { opacity: 0.45; cursor: default; }
 
 /* ---------- layout */
 .layout { flex: 1; display: flex; min-height: 0; position: relative; }
@@ -280,6 +281,9 @@ body.no-files .needs-files { display: none; }
   backdrop-filter: blur(4px);
 }
 .statusbar:empty { display: none; }
+/* Sits on the bar's top edge, however many lines the bar wraps to. */
+.map-credit { position: absolute; right: 0; bottom: 100%; padding: 2px 6px; background: rgba(255, 255, 255, 0.8); color: #333; }
+.map-credit a { color: #1a4f8a; text-decoration: none; }
 /* The CRS name can be a long URN: it is the one item allowed to shrink. */
 .sb-crs { display: flex; align-items: center; gap: 4px; min-width: 60px; flex: 0 1 auto; }
 .sb-crs-text { overflow: hidden; text-overflow: ellipsis; }
